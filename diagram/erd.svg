@@ -1,0 +1,138 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1800 1480" role="img" aria-labelledby="title desc">
+  <title id="title">ERD Master Ban</title>
+  <desc id="desc">Diagram relasi database Master Ban, menampilkan tujuh tabel dan relasi pesanan.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto">
+      <path d="M0 0 12 6 0 12Z" fill="#c8102e"/>
+    </marker>
+    <style>
+      .bg{fill:#f7f7f7}.title{font:700 34px Arial,sans-serif;fill:#171717}.sub{font:16px Arial,sans-serif;fill:#626262}
+      .card{fill:#fff;stroke:#d9d9d9;stroke-width:2}.head{fill:#171717}.accent{fill:#c8102e}
+      .entity{font:700 19px Arial,sans-serif;fill:#fff;letter-spacing:1px}.field{font:15px Consolas,monospace;fill:#262626}
+      .key{font:700 14px Arial,sans-serif;fill:#c8102e}.line{fill:none;stroke:#c8102e;stroke-width:3;marker-end:url(#arrow)}
+      .rel{font:700 14px Arial,sans-serif;fill:#a20d25}.note{font:14px Arial,sans-serif;fill:#555}
+    </style>
+  </defs>
+  <rect class="bg" width="1800" height="1480"/>
+  <rect x="0" y="0" width="1800" height="14" class="accent"/>
+  <text x="54" y="68" class="title">ERD — MASTER BAN</text>
+  <text x="54" y="100" class="sub">Struktur tabel MySQL, kunci utama (PK), kunci asing (FK), dan hubungan data</text>
+
+  <g>
+    <rect x="50" y="130" width="470" height="375" rx="14" class="card"/>
+    <path d="M64 130h442a14 14 0 0 1 14 14v42H50v-42a14 14 0 0 1 14-14Z" class="head"/>
+    <rect x="50" y="178" width="470" height="8" class="accent"/>
+    <text x="74" y="165" class="entity">USERS</text>
+    <text x="74" y="222" class="key">PK</text><text x="118" y="222" class="field">id_user BIGINT UNSIGNED</text>
+    <text x="74" y="260" class="key">UQ</text><text x="118" y="260" class="field">username VARCHAR(40)</text>
+    <text x="74" y="298" class="field">display_name VARCHAR(100)</text>
+    <text x="74" y="336" class="field">password_hash VARCHAR(255)</text>
+    <text x="74" y="374" class="field">role ENUM(admin, member)</text>
+    <text x="74" y="412" class="field">is_active TINYINT(1)</text>
+    <text x="74" y="450" class="field">created_at TIMESTAMP</text>
+  </g>
+
+  <g>
+    <rect x="650" y="130" width="480" height="455" rx="14" class="card"/>
+    <path d="M664 130h452a14 14 0 0 1 14 14v42H650v-42a14 14 0 0 1 14-14Z" class="head"/>
+    <rect x="650" y="178" width="480" height="8" class="accent"/>
+    <text x="674" y="165" class="entity">ORDERS</text>
+    <text x="674" y="222" class="key">PK</text><text x="718" y="222" class="field">id_order BIGINT UNSIGNED</text>
+    <text x="674" y="262" class="key">UQ</text><text x="718" y="262" class="field">order_number VARCHAR(32)</text>
+    <text x="674" y="302" class="key">FK</text><text x="718" y="302" class="field">id_user → users.id_user</text>
+    <text x="674" y="342" class="field">customer_name VARCHAR(100)</text>
+    <text x="674" y="382" class="field">product_subtotal INT UNSIGNED</text>
+    <text x="674" y="422" class="field">installation_total INT UNSIGNED</text>
+    <text x="674" y="462" class="field">total INT UNSIGNED</text>
+    <text x="674" y="502" class="field">status ENUM(confirmed)</text>
+    <text x="674" y="542" class="field">created_at TIMESTAMP</text>
+  </g>
+
+  <g>
+    <rect x="1260" y="130" width="490" height="455" rx="14" class="card"/>
+    <path d="M1274 130h462a14 14 0 0 1 14 14v42h-490v-42a14 14 0 0 1 14-14Z" class="head"/>
+    <rect x="1260" y="178" width="490" height="8" class="accent"/>
+    <text x="1284" y="165" class="entity">CATALOG_ITEMS</text>
+    <text x="1284" y="222" class="key">PK</text><text x="1328" y="222" class="field">id_catalog_item VARCHAR(32)</text>
+    <text x="1284" y="262" class="field">category ENUM(oil, battery)</text>
+    <text x="1284" y="302" class="field">brand VARCHAR(80)</text>
+    <text x="1284" y="342" class="field">name VARCHAR(120)</text>
+    <text x="1284" y="382" class="field">specification VARCHAR(160)</text>
+    <text x="1284" y="422" class="field">price INT UNSIGNED</text>
+    <text x="1284" y="462" class="field">stock INT UNSIGNED</text>
+    <text x="1284" y="502" class="field">is_active TINYINT(1)</text>
+    <text x="1284" y="542" class="field">created_at · updated_at</text>
+  </g>
+
+  <g>
+    <rect x="50" y="660" width="470" height="560" rx="14" class="card"/>
+    <path d="M64 660h442a14 14 0 0 1 14 14v42H50v-42a14 14 0 0 1 14-14Z" class="head"/>
+    <rect x="50" y="708" width="470" height="8" class="accent"/>
+    <text x="74" y="695" class="entity">PRODUCTS</text>
+    <text x="74" y="750" class="key">PK</text><text x="118" y="750" class="field">id_product VARCHAR(32)</text>
+    <text x="74" y="785" class="field">brand VARCHAR(80)</text>
+    <text x="74" y="820" class="field">name VARCHAR(120)</text>
+    <text x="74" y="855" class="field">size VARCHAR(30)</text>
+    <text x="74" y="890" class="field">type ENUM(Tubeless, Tube Type)</text>
+    <text x="74" y="925" class="field">price INT UNSIGNED</text>
+    <text x="74" y="960" class="field">durability TINYINT UNSIGNED</text>
+    <text x="74" y="995" class="field">comfort TINYINT UNSIGNED</text>
+    <text x="74" y="1030" class="field">grip TINYINT UNSIGNED</text>
+    <text x="74" y="1065" class="field">stock INT UNSIGNED</text>
+    <text x="74" y="1100" class="field">is_active TINYINT(1)</text>
+    <text x="74" y="1135" class="field">created_at TIMESTAMP</text>
+    <text x="74" y="1170" class="field">updated_at TIMESTAMP</text>
+  </g>
+
+  <g>
+    <rect x="650" y="660" width="480" height="420" rx="14" class="card"/>
+    <path d="M664 660h452a14 14 0 0 1 14 14v42H650v-42a14 14 0 0 1 14-14Z" class="head"/>
+    <rect x="650" y="708" width="480" height="8" class="accent"/>
+    <text x="674" y="695" class="entity">ORDER_ITEMS</text>
+    <text x="674" y="750" class="key">PK</text><text x="718" y="750" class="field">id_order_item BIGINT UNSIGNED</text>
+    <text x="674" y="790" class="key">FK</text><text x="718" y="790" class="field">id_order → orders.id_order</text>
+    <text x="674" y="830" class="key">FK</text><text x="718" y="830" class="field">id_product → products.id_product</text>
+    <text x="674" y="870" class="field">product_name VARCHAR(220)</text>
+    <text x="674" y="910" class="field">size VARCHAR(30)</text>
+    <text x="674" y="950" class="field">unit_price INT UNSIGNED</text>
+    <text x="674" y="990" class="field">quantity INT UNSIGNED</text>
+    <text x="674" y="1030" class="field">installation_fee · line_total</text>
+  </g>
+
+  <g>
+    <rect x="1260" y="660" width="490" height="410" rx="14" class="card"/>
+    <path d="M1274 660h462a14 14 0 0 1 14 14v42h-490v-42a14 14 0 0 1 14-14Z" class="head"/>
+    <rect x="1260" y="708" width="490" height="8" class="accent"/>
+    <text x="1284" y="695" class="entity">SERVICE_OFFERINGS</text>
+    <text x="1284" y="750" class="key">PK</text><text x="1328" y="750" class="field">id_service_offering VARCHAR(32)</text>
+    <text x="1284" y="790" class="field">name VARCHAR(120)</text>
+    <text x="1284" y="830" class="field">description VARCHAR(500)</text>
+    <text x="1284" y="870" class="field">price INT UNSIGNED</text>
+    <text x="1284" y="910" class="field">duration_minutes SMALLINT</text>
+    <text x="1284" y="950" class="field">is_active TINYINT(1)</text>
+    <text x="1284" y="990" class="field">created_at · updated_at</text>
+  </g>
+
+  <g>
+    <rect x="1260" y="1140" width="490" height="170" rx="14" class="card"/>
+    <path d="M1274 1140h462a14 14 0 0 1 14 14v42h-490v-42a14 14 0 0 1 14-14Z" class="head"/>
+    <rect x="1260" y="1188" width="490" height="8" class="accent"/>
+    <text x="1284" y="1175" class="entity">SETTINGS</text>
+    <text x="1284" y="1235" class="key">PK</text><text x="1328" y="1235" class="field">id_setting VARCHAR(60)</text>
+    <text x="1284" y="1275" class="field">setting_value VARCHAR(255)</text>
+  </g>
+
+  <path d="M520 320H650" class="line"/>
+  <rect x="535" y="285" width="104" height="28" rx="8" fill="#fff"/>
+  <text x="587" y="304" text-anchor="middle" class="rel">1 : 0..N</text>
+  <path d="M890 585V660" class="line"/>
+  <rect x="900" y="608" width="104" height="28" rx="8" fill="#fff"/>
+  <text x="952" y="628" text-anchor="middle" class="rel">1 : 1..N</text>
+  <path d="M520 850H650" class="line"/>
+  <rect x="535" y="815" width="104" height="28" rx="8" fill="#fff"/>
+  <text x="587" y="834" text-anchor="middle" class="rel">1 : 0..N</text>
+
+  <text x="54" y="1370" class="note">Relasi: users → orders → order_items; products → order_items. catalog_items, service_offerings, dan settings berdiri sendiri.</text>
+  <text x="54" y="1400" class="note">Catatan: setiap baris order_items menyimpan salinan nama, ukuran, harga, ongkos pasang, dan total saat transaksi.</text>
+  <text x="54" y="1430" class="note">PK = primary key · FK = foreign key · UQ = unique key · INT uang disimpan dalam Rupiah tanpa pecahan.</text>
+</svg>

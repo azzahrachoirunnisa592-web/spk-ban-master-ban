@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1650 1100" role="img" aria-labelledby="title desc">
+  <title id="title">DFD Level 1 Master Ban</title>
+  <desc id="desc">Rincian proses akun, katalog, rekomendasi SAW, transaksi, administrasi, dan database.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto">
+      <path d="M0 0 12 6 0 12Z" fill="#c8102e"/>
+    </marker>
+    <style>
+      .bg{fill:#f7f7f7}.title{font:700 34px Arial,sans-serif;fill:#171717}.sub{font:16px Arial,sans-serif;fill:#626262}
+      .actor{fill:#fff;stroke:#171717;stroke-width:3}.proc{fill:#171717;stroke:#c8102e;stroke-width:4}
+      .store{fill:#fff;stroke:#c8102e;stroke-width:3}.label{font:700 17px Arial,sans-serif;fill:#171717}
+      .text{font:14px Arial,sans-serif;fill:#555}.procTitle{font:700 18px Arial,sans-serif;fill:#fff}
+      .procText{font:14px Arial,sans-serif;fill:#f1f1f1}      .flow{fill:none;stroke:#c8102e;stroke-width:2.5;marker-end:url(#arrow)}
+      .readFlow{fill:none;stroke:#c8102e;stroke-width:2.5;marker-start:url(#arrow)}
+      .flowLabel{font:700 13px Arial,sans-serif;fill:#a20d25}.small{font:13px Arial,sans-serif;fill:#626262}
+    </style>
+  </defs>
+  <rect class="bg" width="1650" height="1100"/>
+  <rect width="1650" height="14" fill="#c8102e"/>
+  <text x="52" y="68" class="title">DFD — LEVEL 1</text>
+  <text x="52" y="101" class="sub">Pemecahan sistem menjadi proses akun, katalog, konsultasi, transaksi, dan administrasi</text>
+
+  <rect x="55" y="250" width="230" height="125" rx="12" class="actor"/>
+  <text x="170" y="294" text-anchor="middle" class="label">PENGUNJUNG /</text>
+  <text x="170" y="320" text-anchor="middle" class="label">PENGGUNA</text>
+  <text x="170" y="348" text-anchor="middle" class="text">permintaan web</text>
+  <rect x="55" y="760" width="230" height="110" rx="12" class="actor"/>
+  <text x="170" y="805" text-anchor="middle" class="label">ADMIN</text>
+  <text x="170" y="835" text-anchor="middle" class="text">role admin</text>
+
+  <g>
+    <rect x="430" y="150" width="330" height="110" rx="22" class="proc"/>
+    <text x="455" y="184" class="procTitle">1.0 AKUN</text>
+    <text x="455" y="214" class="procText">Daftar member · login · logout</text>
+    <text x="455" y="238" class="procText">Validasi sesi dan CSRF</text>
+  </g>
+  <g>
+    <rect x="430" y="320" width="330" height="110" rx="22" class="proc"/>
+    <text x="455" y="354" class="procTitle">2.0 KATALOG PUBLIK</text>
+    <text x="455" y="384" class="procText">Ban · oli · aki · servis · outlet</text>
+    <text x="455" y="408" class="procText">Cari / filter produk aktif</text>
+  </g>
+  <g>
+    <rect x="430" y="490" width="330" height="110" rx="22" class="proc"/>
+    <text x="455" y="524" class="procTitle">3.0 REKOMENDASI SAW</text>
+    <text x="455" y="554" class="procText">Filter ukuran, tipe, anggaran</text>
+    <text x="455" y="578" class="procText">Bobot kriteria → skor dan peringkat</text>
+  </g>
+  <g>
+    <rect x="430" y="660" width="330" height="110" rx="22" class="proc"/>
+    <text x="455" y="694" class="procTitle">4.0 TRANSAKSI</text>
+    <text x="455" y="724" class="procText">Keranjang · cek stok · total biaya</text>
+    <text x="455" y="748" class="procText">Simpan pesanan · kurangi stok</text>
+  </g>
+  <g>
+    <rect x="430" y="830" width="330" height="110" rx="22" class="proc"/>
+    <text x="455" y="864" class="procTitle">5.0 ADMINISTRASI</text>
+    <text x="455" y="894" class="procText">Kelola produk, katalog, dan layanan</text>
+    <text x="455" y="918" class="procText">Lihat pesanan dan perhitungan SAW</text>
+  </g>
+
+  <path d="M285 278H345V205H430" class="flow"/>
+  <text x="357" y="260" text-anchor="middle" class="flowLabel">akun</text>
+  <path d="M285 310H350V375H430" class="flow"/>
+  <text x="357" y="338" text-anchor="middle" class="flowLabel">cari / lihat</text>
+  <path d="M285 338C345 338 360 545 430 545" class="flow"/>
+  <text x="352" y="450" text-anchor="middle" class="flowLabel">kriteria</text>
+  <path d="M285 355C350 355 360 715 430 715" class="flow"/>
+  <text x="350" y="624" text-anchor="middle" class="flowLabel">keranjang</text>
+  <path d="M285 810H430" class="flow"/>
+  <text x="357" y="792" text-anchor="middle" class="flowLabel">kelola / laporan</text>
+
+  <path d="M760 205H940V300H1115" class="flow" marker-start="url(#arrow)"/>
+  <text x="970" y="285" class="flowLabel">users</text>
+  <path d="M760 375H1115" class="readFlow"/>
+  <text x="920" y="356" class="flowLabel">data katalog</text>
+  <path d="M760 545H1115" class="readFlow"/>
+  <text x="920" y="526" class="flowLabel">baca products</text>
+  <path d="M760 715H1115" class="flow" marker-start="url(#arrow)"/>
+  <text x="920" y="696" class="flowLabel">produk · setting · orders</text>
+  <path d="M760 885H1050V840H1115" class="flow" marker-start="url(#arrow)"/>
+  <text x="925" y="866" class="flowLabel">ubah data / baca laporan</text>
+
+  <rect x="1115" y="215" width="475" height="650" rx="18" class="store"/>
+  <path d="M1133 215h439a18 18 0 0 1 18 18v48h-475v-48a18 18 0 0 1 18-18Z" fill="#171717"/>
+  <rect x="1115" y="273" width="475" height="8" fill="#c8102e"/>
+  <text x="1142" y="253" class="procTitle">D1 — DATABASE MASTER BAN</text>
+  <text x="1145" y="330" class="label">users</text>
+  <text x="1145" y="357" class="text">akun member/admin, role, password hash</text>
+  <line x1="1140" y1="375" x2="1565" y2="375" stroke="#e1e1e1" stroke-width="2"/>
+  <text x="1145" y="410" class="label">products</text>
+  <text x="1145" y="437" class="text">ban, spesifikasi, harga, stok, kriteria SAW</text>
+  <line x1="1140" y1="455" x2="1565" y2="455" stroke="#e1e1e1" stroke-width="2"/>
+  <text x="1145" y="490" class="label">catalog_items + service_offerings</text>
+  <text x="1145" y="517" class="text">oli, aki, tarif dan daftar servis</text>
+  <line x1="1140" y1="535" x2="1565" y2="535" stroke="#e1e1e1" stroke-width="2"/>
+  <text x="1145" y="570" class="label">settings</text>
+  <text x="1145" y="597" class="text">installation_fee</text>
+  <line x1="1140" y1="615" x2="1565" y2="615" stroke="#e1e1e1" stroke-width="2"/>
+  <text x="1145" y="650" class="label">orders + order_items</text>
+  <text x="1145" y="677" class="text">pesanan, rincian, ongkos pasang, total</text>
+  <text x="1145" y="735" class="small">Outlet dan bobot konsultasi disimpan di sisi klien.</text>
+  <text x="1145" y="760" class="small">Keranjang disimpan pada localStorage browser.</text>
+  <text x="1145" y="815" class="small">Database adalah satu data store logis pada DFD ini.</text>
+
+  <rect x="55" y="950" width="230" height="70" rx="12" class="actor"/>
+  <text x="170" y="980" text-anchor="middle" class="label">SETUP ADMIN</text>
+  <text x="170" y="1005" text-anchor="middle" class="text">CLI XAMPP</text>
+  <path d="M285 985H1080V300H1115" class="flow"/>
+  <text x="650" y="972" text-anchor="middle" class="flowLabel">create_admin.php → users</text>
+  <text x="55" y="1050" class="small">Pembayaran tunai/QRIS berlangsung di outlet; tidak ada integrasi payment gateway pada aplikasi.</text>
+</svg>

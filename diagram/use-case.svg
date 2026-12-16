@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1800 1320" role="img" aria-labelledby="title desc">
+  <title id="title">Use case Master Ban</title>
+  <desc id="desc">Diagram use case pengunjung, pengguna, dan admin pada aplikasi Master Ban.</desc>
+  <defs>
+    <marker id="generalize" markerWidth="14" markerHeight="14" refX="12" refY="7" orient="auto">
+      <path d="M1 1 13 7 1 13Z" fill="#fff" stroke="#171717" stroke-width="1.5"/>
+    </marker>
+    <style>
+      .bg{fill:#f7f7f7}.title{font:700 34px Arial,sans-serif;fill:#171717}.sub{font:16px Arial,sans-serif;fill:#626262}
+      .boundary{fill:#fff;stroke:#171717;stroke-width:3}.boundaryHead{fill:#171717}.boundaryTitle{font:700 19px Arial,sans-serif;fill:#fff}
+      .usecase{fill:#fff;stroke:#c8102e;stroke-width:3}.ucText{font:700 14px Arial,sans-serif;fill:#171717}
+      .association{fill:none;stroke:#777;stroke-width:2}.actorLine{stroke:#171717;stroke-width:3;stroke-linecap:round}
+      .actorHead{fill:#fff;stroke:#171717;stroke-width:3}.actorText{font:700 14px Arial,sans-serif;fill:#171717}
+      .note{font:14px Arial,sans-serif;fill:#626262}
+    </style>
+  </defs>
+  <rect class="bg" width="1800" height="1320"/>
+  <rect width="1800" height="14" fill="#c8102e"/>
+  <text x="54" y="68" class="title">USE CASE — MASTER BAN</text>
+  <text x="54" y="101" class="sub">Fungsi aplikasi berdasarkan hak akses pengunjung, pengguna, dan admin</text>
+
+  <rect x="280" y="140" width="1240" height="1080" rx="18" class="boundary"/>
+  <path d="M298 140h1204a18 18 0 0 1 18 18v48H280v-48a18 18 0 0 1 18-18Z" class="boundaryHead"/>
+  <text x="310" y="178" class="boundaryTitle">SISTEM WEB MASTER BAN</text>
+
+  <g>
+    <circle cx="125" cy="250" r="22" class="actorHead"/>
+    <path d="M125 272v66M90 295h70M125 338 95 378M125 338l30 40" class="actorLine"/>
+    <text x="125" y="406" text-anchor="middle" class="actorText">Pengunjung</text>
+  </g>
+  <g>
+    <circle cx="125" cy="770" r="22" class="actorHead"/>
+    <path d="M125 792v66M90 815h70M125 858 95 898M125 858l30 40" class="actorLine"/>
+    <text x="125" y="926" text-anchor="middle" class="actorText">Pengguna</text>
+    <text x="125" y="946" text-anchor="middle" class="note">(member)</text>
+  </g>
+  <g>
+    <circle cx="1665" cy="655" r="22" class="actorHead"/>
+    <path d="M1665 677v66M1630 700h70M1665 743l-30 40M1665 743l30 40" class="actorLine"/>
+    <text x="1665" y="810" text-anchor="middle" class="actorText">Admin</text>
+  </g>
+
+  <ellipse cx="640" cy="260" rx="230" ry="45" class="usecase"/>
+  <text x="640" y="255" text-anchor="middle" class="ucText">Jelajahi layanan &amp; outlet</text>
+  <text x="640" y="276" text-anchor="middle" class="ucText">lihat informasi lokasi</text>
+  <ellipse cx="640" cy="390" rx="230" ry="45" class="usecase"/>
+  <text x="640" y="395" text-anchor="middle" class="ucText">Cari / filter katalog ban</text>
+  <ellipse cx="640" cy="520" rx="230" ry="45" class="usecase"/>
+  <text x="640" y="515" text-anchor="middle" class="ucText">Lihat katalog oli, aki,</text>
+  <text x="640" y="536" text-anchor="middle" class="ucText">dan daftar servis</text>
+  <ellipse cx="640" cy="650" rx="230" ry="45" class="usecase"/>
+  <text x="640" y="645" text-anchor="middle" class="ucText">Konsultasi ban &amp;</text>
+  <text x="640" y="666" text-anchor="middle" class="ucText">hitung rekomendasi SAW</text>
+  <ellipse cx="640" cy="780" rx="230" ry="45" class="usecase"/>
+  <text x="640" y="785" text-anchor="middle" class="ucText">Daftar akun / masuk</text>
+
+  <ellipse cx="1160" cy="260" rx="235" ry="45" class="usecase"/>
+  <text x="1160" y="265" text-anchor="middle" class="ucText">Kelola ban &amp; stok</text>
+  <ellipse cx="1160" cy="390" rx="235" ry="45" class="usecase"/>
+  <text x="1160" y="395" text-anchor="middle" class="ucText">Kelola katalog oli &amp; aki</text>
+  <ellipse cx="1160" cy="520" rx="235" ry="45" class="usecase"/>
+  <text x="1160" y="525" text-anchor="middle" class="ucText">Kelola daftar layanan servis</text>
+  <ellipse cx="1160" cy="650" rx="235" ry="45" class="usecase"/>
+  <text x="1160" y="655" text-anchor="middle" class="ucText">Lihat daftar transaksi</text>
+  <ellipse cx="1160" cy="780" rx="235" ry="45" class="usecase"/>
+  <text x="1160" y="785" text-anchor="middle" class="ucText">Lihat perhitungan SAW</text>
+  <ellipse cx="1160" cy="930" rx="235" ry="45" class="usecase"/>
+  <text x="1160" y="935" text-anchor="middle" class="ucText">Lihat detail produk ban</text>
+  <ellipse cx="1160" cy="1060" rx="235" ry="45" class="usecase"/>
+  <text x="1160" y="1055" text-anchor="middle" class="ucText">Tambah ke keranjang</text>
+  <text x="1160" y="1076" text-anchor="middle" class="ucText">konfirmasi transaksi</text>
+
+  <path d="M160 295 410 260M160 305 410 390M160 315 410 520M160 325 410 650M160 335 410 780" class="association"/>
+  <path d="M125 748V430" class="association" marker-end="url(#generalize)"/>
+  <path d="M160 815 925 930M160 825 925 1060" class="association"/>
+  <path d="M1630 700 1395 260M1630 710 1395 390M1630 720 1395 520M1630 730 1395 650M1630 740 1395 780" class="association"/>
+
+  <rect x="310" y="1138" width="1180" height="52" rx="10" fill="#fdebed" stroke="#efb4be"/>
+  <text x="335" y="1170" class="note">Catatan: akun admin pertama dibuat pengelola melalui api/create_admin.php (CLI XAMPP), bukan lewat form registrasi web.</text>
+</svg>

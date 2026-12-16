@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Diagram Sistem Master Ban</title>
+  <style>
+    :root { color-scheme: light; font-family: "Segoe UI", Arial, sans-serif; color: #171717; background: #f7f7f7; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    header { padding: 28px max(24px, calc((100% - 1440px) / 2)); color: white; background: #171717; border-top: 8px solid #c8102e; }
+    h1 { margin: 0 0 8px; font-size: clamp(24px, 3vw, 36px); }
+    header p { margin: 0; color: #e7e7e7; }
+    main { width: min(1440px, calc(100% - 32px)); margin: 24px auto 48px; }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+    article { overflow: hidden; border: 1px solid #dedede; border-radius: 14px; background: white; box-shadow: 0 8px 24px rgba(0,0,0,.06); }
+    article h2 { margin: 0; padding: 14px 18px; border-bottom: 1px solid #e5e5e5; font-size: 18px; }
+    article p { margin: 0; padding: 0 18px 14px; color: #626262; font-size: 13px; }
+    article a { display: block; padding: 12px; }
+    article img { display: block; width: 100%; height: auto; }
+    .wide { grid-column: 1 / -1; }
+    @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } .wide { grid-column: auto; } }
+    @media print { header { color: #171717; background: white; border-bottom: 2px solid #c8102e; } header p { color: #444; } .grid { display: block; } article { margin-bottom: 16px; break-inside: avoid; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Diagram Sistem Master Ban</h1>
+    <p>ERD, DFD konteks dan level 1, flowchart proses, serta use case berdasarkan implementasi saat ini.</p>
+  </header>
+  <main>
+    <div class="grid">
+      <article class="wide">
+        <h2>Entity Relationship Diagram (ERD)</h2>
+        <p>Struktur tabel dan relasi database MySQL/MariaDB.</p>
+        <a href="erd.svg"><img src="erd.svg" alt="ERD Master Ban"></a>
+      </article>
+      <article>
+        <h2>DFD — Diagram Konteks</h2>
+        <p>Hubungan aktor, sistem web, database, dan setup admin CLI.</p>
+        <a href="dfd-context.svg"><img src="dfd-context.svg" alt="DFD konteks Master Ban"></a>
+      </article>
+      <article>
+        <h2>DFD — Level 1</h2>
+        <p>Proses akun, katalog, SAW, transaksi, dan administrasi.</p>
+        <a href="dfd-level1.svg"><img src="dfd-level1.svg" alt="DFD Level 1 Master Ban"></a>
+      </article>
+      <article class="wide">
+        <h2>Flowchart</h2>
+        <p>Alur pengunjung/pengguna dan alur admin.</p>
+        <a href="flowchart.svg"><img src="flowchart.svg" alt="Flowchart Master Ban"></a>
+      </article>
+      <article class="wide">
+        <h2>Use Case</h2>
+        <p>Fungsi sistem berdasarkan hak akses setiap aktor.</p>
+        <a href="use-case.svg"><img src="use-case.svg" alt="Use case Master Ban"></a>
+      </article>
+    </div>
+  </main>
+</body>
+</html>

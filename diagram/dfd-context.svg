@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1800 900" role="img" aria-labelledby="title desc">
+  <title id="title">DFD Context Master Ban</title>
+  <desc id="desc">Diagram konteks data antara pengguna, admin, aplikasi web, dan database Master Ban.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto">
+      <path d="M0 0 12 6 0 12Z" fill="#c8102e"/>
+    </marker>
+    <style>
+      .bg{fill:#f7f7f7}.title{font:700 34px Arial,sans-serif;fill:#171717}.sub{font:16px Arial,sans-serif;fill:#626262}
+      .external{fill:#fff;stroke:#171717;stroke-width:3}.system{fill:#171717;stroke:#c8102e;stroke-width:5}
+      .db{fill:#fff;stroke:#c8102e;stroke-width:3}.head{font:700 18px Arial,sans-serif;fill:#171717}
+      .body{font:15px Arial,sans-serif;fill:#555}.systemTitle{font:700 24px Arial,sans-serif;fill:#fff}
+      .systemBody{font:16px Arial,sans-serif;fill:#f2f2f2}.flow{fill:none;stroke:#c8102e;stroke-width:3;marker-end:url(#arrow)}
+      .flowLabel{font:700 14px Arial,sans-serif;fill:#a20d25}.note{font:14px Arial,sans-serif;fill:#555}
+    </style>
+  </defs>
+  <rect class="bg" width="1800" height="900"/>
+  <rect width="1800" height="14" fill="#c8102e"/>
+  <text x="55" y="68" class="title">DFD — DIAGRAM KONTEKS</text>
+  <text x="55" y="101" class="sub">Batas sistem dan pertukaran data utama pada aplikasi Master Ban</text>
+
+  <rect x="60" y="210" width="270" height="130" rx="12" class="external"/>
+  <text x="195" y="254" text-anchor="middle" class="head">PENGUNJUNG /</text>
+  <text x="195" y="280" text-anchor="middle" class="head">PENGGUNA</text>
+  <text x="195" y="310" text-anchor="middle" class="body">member / pelanggan</text>
+
+  <rect x="60" y="465" width="270" height="110" rx="12" class="external"/>
+  <text x="195" y="508" text-anchor="middle" class="head">ADMIN</text>
+  <text x="195" y="538" text-anchor="middle" class="body">akun role admin</text>
+
+  <rect x="570" y="215" width="660" height="340" rx="30" class="system"/>
+  <text x="900" y="282" text-anchor="middle" class="systemTitle">SISTEM MASTER BAN</text>
+  <text x="900" y="328" text-anchor="middle" class="systemBody">Antarmuka web + API PHP</text>
+  <text x="900" y="374" text-anchor="middle" class="systemBody">Akun · katalog · rekomendasi SAW</text>
+  <text x="900" y="420" text-anchor="middle" class="systemBody">Keranjang · transaksi · stok</text>
+  <text x="900" y="466" text-anchor="middle" class="systemBody">Layanan · outlet · laporan admin</text>
+  <text x="900" y="512" text-anchor="middle" class="systemBody">Otentikasi sesi dan pemeriksaan role</text>
+
+  <path d="M1410 270c0-25 55-45 125-45s125 20 125 45v240c0 25-55 45-125 45s-125-20-125-45Z" class="db"/>
+  <path d="M1410 270c0 25 55 45 125 45s125-20 125-45M1410 510c0 25 55 45 125 45s125-20 125-45" fill="none" stroke="#c8102e" stroke-width="3"/>
+  <text x="1535" y="360" text-anchor="middle" class="head">DATABASE</text>
+  <text x="1535" y="392" text-anchor="middle" class="body">MySQL / MariaDB</text>
+  <text x="1535" y="432" text-anchor="middle" class="body">Akun · produk · katalog</text>
+  <text x="1535" y="460" text-anchor="middle" class="body">Pesanan · pengaturan</text>
+
+  <path d="M330 250H570" class="flow"/>
+  <text x="450" y="230" text-anchor="middle" class="flowLabel">daftar / masuk · cari · konsultasi</text>
+  <path d="M570 500H330" class="flow"/>
+  <text x="450" y="483" text-anchor="middle" class="flowLabel">katalog · rekomendasi · status</text>
+
+  <path d="M330 490C430 490 465 420 570 420" class="flow"/>
+  <text x="450" y="445" text-anchor="middle" class="flowLabel">kelola katalog / layanan</text>
+  <path d="M570 530C470 590 430 550 330 550" class="flow"/>
+  <text x="450" y="582" text-anchor="middle" class="flowLabel">data &amp; laporan</text>
+
+  <path d="M1230 315H1410" class="flow"/>
+  <text x="1320" y="295" text-anchor="middle" class="flowLabel">baca / simpan</text>
+  <path d="M1410 465H1230" class="flow"/>
+  <text x="1320" y="492" text-anchor="middle" class="flowLabel">hasil query</text>
+
+  <rect x="570" y="650" width="660" height="105" rx="12" class="external"/>
+  <text x="900" y="691" text-anchor="middle" class="head">PENGELOLA SERVER — CLI XAMPP</text>
+  <text x="900" y="723" text-anchor="middle" class="body">create_admin.php membuat akun admin pertama langsung ke tabel users</text>
+  <path d="M1230 703H1465V555" class="flow"/>
+  <text x="1370" y="685" text-anchor="middle" class="flowLabel">buat admin pertama</text>
+
+  <text x="60" y="825" class="note">Pembayaran tunai/QRIS dilakukan di outlet; aplikasi menyimpan konfirmasi transaksi, bukan memanggil payment gateway.</text>
+</svg>
