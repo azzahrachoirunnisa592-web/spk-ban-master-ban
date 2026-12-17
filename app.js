@@ -86,7 +86,9 @@
       if (response.status === 401 && route !== "login") {
         setRole(null);
       }
-      throw new Error(payload.error || `Permintaan gagal (${response.status}).`);
+      const error = new Error(payload.error || `Permintaan gagal (${response.status}).`);
+      error.code = payload.code;
+      throw error;
     }
     return payload;
   }
@@ -145,6 +147,10 @@
       await refreshProducts();
       setRole(result.user);
     } catch (error) {
+      if (error.code === "BACKEND_NOT_CONFIGURED") {
+        initializeStaticPreview();
+        return;
+      }
       setRole(null);
       showToast(error.message, true);
     }

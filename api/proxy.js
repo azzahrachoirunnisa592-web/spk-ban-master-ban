@@ -1,7 +1,10 @@
 module.exports = async function handler(request, response) {
   const configuredUrl = process.env.MASTER_BAN_PHP_API_URL;
   if (!configuredUrl) {
-    response.status(503).json({ error: "Backend PHP belum dikonfigurasi di Vercel." });
+    response.status(503).json({
+      code: "BACKEND_NOT_CONFIGURED",
+      error: "Backend PHP belum dikonfigurasi di Vercel."
+    });
     return;
   }
 

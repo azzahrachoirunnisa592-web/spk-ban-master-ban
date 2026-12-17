@@ -78,5 +78,6 @@ test("proxy reports missing backend configuration", async t => {
   await proxy({ method: "GET", url: "/api/proxy", headers: {} }, response);
 
   assert.equal(response.statusCode, 503);
+  assert.equal(response.body.code, "BACKEND_NOT_CONFIGURED");
   assert.match(response.body.error, /belum dikonfigurasi/i);
 });
