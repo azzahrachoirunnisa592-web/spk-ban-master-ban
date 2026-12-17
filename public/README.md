@@ -1,7 +1,5 @@
-# Vercel static output
+# Public entry point
 
-Vercel menggunakan folder ini sebagai output statis. `scripts/build-vercel.js` menyalin halaman, CSS, JavaScript, data contoh, dan gambar ke sini saat build. Jangan mengedit salinan hasil build; ubah sumber di root proyek.
+Buka `/public/` untuk pintu masuk alternatif ke aplikasi. Entry point ini membaca halaman utama yang sudah ada dan menambahkan base URL agar CSS, JavaScript, gambar, dan endpoint API tetap memakai lokasi proyek yang sama.
 
-Frontend disajikan sebagai file statis dan `/api/index.php` diteruskan ke fungsi proxy Node.js di `api/proxy.js`. Jika `MASTER_BAN_PHP_API_URL` belum diatur, halaman berjalan dalam mode pratinjau. Jika URL HTTPS backend PHP/MySQL sudah diatur di Vercel, fungsi login dan transaksi memakai API tersebut.
-
-Aplikasi XAMPP tetap berjalan dari berkas sumber di root proyek.
+Untuk menjaga kompatibilitas XAMPP, document root tetap folder proyek dan cara lama (`/` atau `/kode_program.html`) tetap berlaku. Jangan mengatur `public/` sebagai document root tanpa migrasi terpisah karena aset dan API saat ini berada di root proyek.
