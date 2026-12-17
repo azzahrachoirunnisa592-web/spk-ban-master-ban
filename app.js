@@ -25,6 +25,7 @@
     session: null,
     csrf: "",
     apiReady: false,
+    staticPreview: false,
     installationFee: window.MASTER_BAN_DATA.installationFee,
     weights: readStored(STORAGE.weights, profiles.harian),
     view: "beranda",
@@ -85,7 +86,9 @@
       if (response.status === 401 && route !== "login") {
         setRole(null);
       }
-      throw new Error(payload.error || `Permintaan gagal (${response.status}).`);
+      const error = new Error(payload.error || `Permintaan gagal (${response.status}).`);
+      error.code = payload.code;
+      throw error;
     }
     return payload;
   }
@@ -133,15 +136,54 @@
   }
 
   async function initializeBackend() {
+    if (window.MASTER_BAN_STATIC_MODE) {
+      initializeStaticPreview();
+      return;
+    }
+
     try {
       const result = await apiRequest("me");
       state.csrf = result.csrf;
       await refreshProducts();
       setRole(result.user);
     } catch (error) {
+      if (error.code === "BACKEND_NOT_CONFIGURED") {
+        initializeStaticPreview();
+        return;
+      }
       setRole(null);
       showToast(error.message, true);
     }
+  }
+
+  function initializeStaticPreview() {
+    state.staticPreview = true;
+    state.products = window.MASTER_BAN_DATA.products.map(product => ({ ...product }));
+    state.catalogItems = [
+      ...catalogFallbackItems("oil"),
+      ...catalogFallbackItems("battery")
+    ];
+    state.services = [];
+    document.body.classList.add("is-static");
+    setRole(null);
+    populateConsultOptions();
+    renderPublicProductCatalog();
+    renderCatalog();
+    renderAdditionalCatalogs();
+    renderCart();
+
+    const notice = document.createElement("aside");
+    notice.className = "wrap note-demo deployment-notice";
+    notice.setAttribute("role", "status");
+    notice.textContent = "Mode pratinjau Vercel: katalog dan rekomendasi memakai data contoh. Login, pengelolaan admin, dan penyimpanan transaksi memerlukan backend PHP/MySQL.";
+    $("main").before(notice);
+
+    $("#loginCard").hidden = true;
+    $("#registerCard").hidden = true;
+    const loginNotice = document.createElement("div");
+    loginNotice.className = "login card";
+    loginNotice.textContent = "Login dan pendaftaran hanya tersedia saat aplikasi terhubung ke backend PHP/MySQL.";
+    $("#view-masuk").append(loginNotice);
   }
 
   function showToast(message, isError) {
@@ -172,12 +214,12 @@
   function openTab(name) {
     const target = $(`#view-${CSS.escape(name)}`);
     if (!target) return;
-    if ((name === "transaksi" || name === "saw") && !state.session) {
+    if ((name === "transaksi" || name === "saw") && !state.session && !state.staticPreview) {
       showToast("Silakan masuk terlebih dahulu untuk membuka halaman ini.", true);
       openTab("masuk");
       return;
     }
-    if (name === "saw" && state.session.role !== "admin") {
+    if (name === "saw" && !state.staticPreview && state.session.role !== "admin") {
       showToast("Halaman perhitungan SAW hanya tersedia untuk admin.", true);
       return;
     }
@@ -385,7 +427,9 @@
     const pages = Math.max(1, Math.ceil(filtered.length / state.pageSize));
     state.catalogPage = Math.min(state.catalogPage, pages);
     const pageRows = filtered.slice((state.catalogPage - 1) * state.pageSize, state.catalogPage * state.pageSize);
-    $("#catCount").textContent = `${filtered.length} produk ${activeStatus ? "aktif" : "nonaktif"} · Tersimpan di database`;
+    $("#catCount").textContent = state.staticPreview
+      ? `${filtered.length} produk ${activeStatus ? "aktif" : "nonaktif"} · Data contoh pratinjau`
+      : `${filtered.length} produk ${activeStatus ? "aktif" : "nonaktif"} · Tersimpan di database`;
     $("#catBody").innerHTML = pageRows.length ? pageRows.map(product => `
       <tr>
         <td><strong>${escapeHTML(product.code)}</strong></td>
@@ -442,6 +486,15 @@
     const container = $("#serviceCatalog");
     if (!container) return;
     if (!state.services.length) {
+      if (state.staticPreview) {
+        container.innerHTML = `
+          <article class="inventory-card">
+            <h2 class="card-title">Servis sepeda motor</h2>
+            <p>Pemeriksaan rutin, ganti ban, dan perbaikan ringan dalam satu kunjungan.</p>
+            <p class="hint">Informasi tarif dan durasi dapat dikonfirmasi ke outlet.</p>
+          </article>`;
+        return;
+      }
       const message = state.session && state.session.role === "admin"
         ? "Belum ada data layanan servis. Tambahkan layanan agar tersedia di katalog."
         : "Belum ada data layanan servis yang tersedia saat ini.";
@@ -522,7 +575,7 @@
   }
 
   function addToCart(code) {
-    if (!state.session) {
+    if (!state.session && !state.staticPreview) {
       showToast("Silakan masuk untuk menambahkan ban ke transaksi.", true);
       openTab("masuk");
       return;
@@ -557,7 +610,7 @@
 
   function renderCart() {
     if (!$("#cartList")) return;
-    if (!state.apiReady) {
+    if (!state.apiReady && !state.staticPreview) {
       $("#cartCount").textContent = state.cart.reduce((count, item) => count + item.qty, 0) || "";
       return;
     }
@@ -577,7 +630,9 @@
       const product = cartProduct(item.code);
       return `<div class="cart-item"><div><h3>${escapeHTML(product.brand)} ${escapeHTML(product.name)}</h3><p>${escapeHTML(product.size)} · ${money(product.price)} per ban · Ongkos pasang ${money(state.installationFee)}</p></div><div class="quantity"><button type="button" data-qty="-1" data-code="${escapeHTML(item.code)}" aria-label="Kurangi jumlah">−</button><strong>${item.qty}</strong><button type="button" data-qty="1" data-code="${escapeHTML(item.code)}" aria-label="Tambah jumlah">+</button></div><button type="button" class="btn btn-danger btn-sm" data-cart-remove="${escapeHTML(item.code)}">Hapus</button></div>`;
     }).join("")}</div>`;
-    sum.innerHTML = `<h2 class="card-title">Ringkasan transaksi</h2><div class="sum-line"><span>Jumlah ban</span><strong>${totals.items}</strong></div><div class="sum-line"><span>Subtotal ban</span><strong>${money(totals.products)}</strong></div><div class="sum-line"><span>Ongkos pemasangan</span><strong>${money(totals.installation)}</strong></div><div class="sum-line sum-total"><span>Total transaksi</span><strong>${money(totals.products + totals.installation)}</strong></div><p class="hint">Pembayaran tunai/QRIS diproses di outlet.</p><button type="button" class="btn btn-primary btn-block" data-checkout>Konfirmasi &amp; buat bukti transaksi</button>`;
+    sum.innerHTML = state.staticPreview
+      ? `<h2 class="card-title">Ringkasan transaksi</h2><div class="sum-line"><span>Jumlah ban</span><strong>${totals.items}</strong></div><div class="sum-line"><span>Subtotal ban</span><strong>${money(totals.products)}</strong></div><div class="sum-line"><span>Ongkos pemasangan</span><strong>${money(totals.installation)}</strong></div><div class="sum-line sum-total"><span>Total transaksi</span><strong>${money(totals.products + totals.installation)}</strong></div><p class="hint">Pratinjau saja: transaksi tidak disimpan karena backend belum tersedia di Vercel.</p><button type="button" class="btn btn-primary btn-block" data-checkout disabled>Konfirmasi transaksi (perlu backend)</button>`
+      : `<h2 class="card-title">Ringkasan transaksi</h2><div class="sum-line"><span>Jumlah ban</span><strong>${totals.items}</strong></div><div class="sum-line"><span>Subtotal ban</span><strong>${money(totals.products)}</strong></div><div class="sum-line"><span>Ongkos pemasangan</span><strong>${money(totals.installation)}</strong></div><div class="sum-line sum-total"><span>Total transaksi</span><strong>${money(totals.products + totals.installation)}</strong></div><p class="hint">Pembayaran tunai/QRIS diproses di outlet.</p><button type="button" class="btn btn-primary btn-block" data-checkout>Konfirmasi &amp; buat bukti transaksi</button>`;
   }
 
   function clearRecommendations(message) {
@@ -601,6 +656,10 @@
   }
 
   async function completeCheckout() {
+    if (state.staticPreview) {
+      showToast("Transaksi tidak dapat disimpan di mode pratinjau.", true);
+      return;
+    }
     if (!state.cart.length) return;
     const result = await apiRequest("orders", {
       method: "POST",
@@ -647,7 +706,7 @@
       <div class="sum-line"><span>Daya tahan</span><strong>${product.durability}/5</strong></div>
       <div class="sum-line"><span>Kenyamanan</span><strong>${product.comfort}/5</strong></div>
       <div class="sum-line"><span>Cengkeram</span><strong>${product.grip}/5</strong></div>
-      <p class="note-demo">Harga dan stok diambil dari database cabang. Konfirmasi kembali ketersediaan sebelum transaksi.</p>`,
+      <p class="note-demo">${state.staticPreview ? "Data contoh untuk pratinjau. Konfirmasi harga dan stok langsung ke outlet." : "Harga dan stok diambil dari database cabang. Konfirmasi kembali ketersediaan sebelum transaksi."}</p>`,
       [{ label: "Tutup", className: "btn btn-ghost", action: "close" }, ...(product.stock > 0 && product.active ? [{ label: "Pilih ban", className: "btn btn-primary", action: `add:${product.code}` }] : [])]);
   }
 
