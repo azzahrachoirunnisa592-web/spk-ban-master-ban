@@ -25,6 +25,6 @@ Tabel wawancara menyebut 147 data ban. Angka tersebut adalah konteks dari dokume
 - API dan koneksi: `api/`
 - Skema dan migrasi: `database.sql`, `database_*_migration.sql`
 - Pintu masuk URL lama: `index.php`
-- Pintu masuk tambahan: `public/index.php`
+- Output situs statis Vercel: `public/` (dibuat saat build)
 
 Struktur ini mengikuti aplikasi PHP native yang sudah ada. Folder `app/`, `storage/`, atau `tests/` tidak dibuat sebagai folder kosong karena proyek belum memakai arsitektur MVC, penyimpanan file aplikasi, atau runner pengujian khusus.

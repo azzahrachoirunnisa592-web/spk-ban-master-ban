@@ -1,5 +1,5 @@
 Options -Indexes
 
-<FilesMatch "^(config|database|create_admin)\.php$">
+<FilesMatch "^(config|database|create_admin)\.php$|\.js$">
     Require all denied
 </FilesMatch>
