@@ -178,12 +178,10 @@
     notice.textContent = "Mode pratinjau Vercel: katalog dan rekomendasi memakai data contoh. Login, pengelolaan admin, dan penyimpanan transaksi memerlukan backend PHP/MySQL.";
     $("main").before(notice);
 
-    $("#loginCard").hidden = true;
-    $("#registerCard").hidden = true;
-    const loginNotice = document.createElement("div");
-    loginNotice.className = "login card";
-    loginNotice.textContent = "Login dan pendaftaran hanya tersedia saat aplikasi terhubung ke backend PHP/MySQL.";
-    $("#view-masuk").append(loginNotice);
+    const loginHint = document.createElement("p");
+    loginHint.className = "hint";
+    loginHint.textContent = "Mode demo: login dan pendaftaran memerlukan backend PHP/MySQL publik.";
+    $("#loginCard").append(loginHint);
   }
 
   function showToast(message, isError) {
