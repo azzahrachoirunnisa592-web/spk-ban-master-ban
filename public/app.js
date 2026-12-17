@@ -86,7 +86,9 @@
       if (response.status === 401 && route !== "login") {
         setRole(null);
       }
-      throw new Error(payload.error || `Permintaan gagal (${response.status}).`);
+      const error = new Error(payload.error || `Permintaan gagal (${response.status}).`);
+      error.code = payload.code;
+      throw error;
     }
     return payload;
   }
@@ -145,6 +147,10 @@
       await refreshProducts();
       setRole(result.user);
     } catch (error) {
+      if (error.code === "BACKEND_NOT_CONFIGURED") {
+        initializeStaticPreview();
+        return;
+      }
       setRole(null);
       showToast(error.message, true);
     }
@@ -172,12 +178,10 @@
     notice.textContent = "Mode pratinjau Vercel: katalog dan rekomendasi memakai data contoh. Login, pengelolaan admin, dan penyimpanan transaksi memerlukan backend PHP/MySQL.";
     $("main").before(notice);
 
-    $("#loginCard").hidden = true;
-    $("#registerCard").hidden = true;
-    const loginNotice = document.createElement("div");
-    loginNotice.className = "login card";
-    loginNotice.textContent = "Login dan pendaftaran hanya tersedia saat aplikasi terhubung ke backend PHP/MySQL.";
-    $("#view-masuk").append(loginNotice);
+    const loginHint = document.createElement("p");
+    loginHint.className = "hint";
+    loginHint.textContent = "Mode demo: login dan pendaftaran memerlukan backend PHP/MySQL publik.";
+    $("#loginCard").append(loginHint);
   }
 
   function showToast(message, isError) {
