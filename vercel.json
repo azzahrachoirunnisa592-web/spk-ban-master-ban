@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "node scripts/build-vercel.js",
+  "outputDirectory": "public",
+  "rewrites": [
+    {
+      "source": "/api/index.php",
+      "destination": "/api/proxy"
+    }
+  ]
+}
