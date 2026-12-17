@@ -172,12 +172,6 @@
     renderAdditionalCatalogs();
     renderCart();
 
-    const notice = document.createElement("aside");
-    notice.className = "wrap note-demo deployment-notice";
-    notice.setAttribute("role", "status");
-    notice.textContent = "Mode pratinjau Vercel: katalog dan rekomendasi memakai data contoh. Login, pengelolaan admin, dan penyimpanan transaksi memerlukan backend PHP/MySQL.";
-    $("main").before(notice);
-
     const loginHint = document.createElement("p");
     loginHint.className = "hint";
     loginHint.textContent = "Mode demo: login dan pendaftaran memerlukan backend PHP/MySQL publik.";
