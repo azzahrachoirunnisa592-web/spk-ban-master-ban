@@ -1,1075 +1,852 @@
-(() => {
+(function () {
   "use strict";
 
-  const STORAGE = {
-    cart: "master-ban-cart-v1",
-    weights: "master-ban-weights-v1"
-  };
-  const API_URL = "api/index.php";
-  const criteria = [
-    { key: "price", label: "Harga", kind: "cost" },
-    { key: "durability", label: "Daya tahan", kind: "benefit" },
-    { key: "comfort", label: "Kenyamanan", kind: "benefit" },
-    { key: "grip", label: "Cengkeram", kind: "benefit" }
-  ];
-  const profiles = {
-    harian: { price: 40, durability: 20, comfort: 25, grip: 15 },
-    jarak: { price: 15, durability: 40, comfort: 30, grip: 15 },
-    hujan: { price: 15, durability: 20, comfort: 15, grip: 50 }
+  const DEFAULT_WEIGHTS = { price: 0.4, type: 0.35, size: 0.25 };
+  const PAGE_SIZE = 12;
+  const CART_STORAGE_PREFIX = "masterBanCart:";
+  const ROLE_LABELS = {
+    customer: "Pelanggan",
+    member: "Pelanggan",
+    technician: "Teknisi",
+    admin: "Administrator",
+    cashier: "Kasir",
   };
   const state = {
-    products: [],
-    catalogItems: [],
-    services: [],
-    cart: readStored(STORAGE.cart, []),
-    session: null,
+    user: null,
     csrf: "",
-    apiReady: false,
-    staticPreview: false,
-    installationFee: window.MASTER_BAN_DATA.installationFee,
-    weights: readStored(STORAGE.weights, profiles.harian),
-    view: "beranda",
-    catalogPage: 1,
-    pageSize: 8,
-    productCatalogPage: 1,
-    productCatalogPageSize: 8,
-    ranked: [],
-    selectedOutlet: 0,
-    map: null,
-    toastTimer: null
+    products: [],
+    weights: { ...DEFAULT_WEIGHTS },
+    criteria: [],
+    orders: [],
+    staff: [],
+    cart: [],
+    page: 1,
+    ranking: [],
+    showAllRanked: false,
+    paymentOrder: null,
+    toastTimer: null,
   };
-  const $ = selector => document.querySelector(selector);
-  const $$ = selector => Array.from(document.querySelectorAll(selector));
-  const money = value => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(value);
-  const escapeHTML = value => String(value == null ? "" : value).replace(/[&<>"']/g, char => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
-  })[char]);
+  const byId = (id) => document.getElementById(id);
+  const money = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
 
-  function readStored(key, fallback) {
-    const raw = localStorage.getItem(key);
-    if (!raw) return fallback;
-    const parsed = JSON.parse(raw);
-    return parsed;
+  function escapeHtml(value) {
+    return String(value == null ? "" : value).replace(/[&<>"']/g, (character) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+    })[character]);
   }
 
-  function store(key, value) {
-    localStorage.setItem(key, JSON.stringify(value));
-  }
-
-  async function apiRequest(route, options) {
-    const request = options || {};
-    const method = request.method || "GET";
-    const headers = { Accept: "application/json" };
-    const fetchOptions = { method, headers, credentials: "same-origin" };
-    const query = new URLSearchParams({ route });
-    Object.entries(request.query || {}).forEach(([key, value]) => query.set(key, String(value)));
-    if (request.body !== undefined) {
-      headers["Content-Type"] = "application/json";
-      fetchOptions.body = JSON.stringify(request.body);
-    }
-    if (method !== "GET" && state.csrf) headers["X-CSRF-Token"] = state.csrf;
-
-    let response;
+  function loadCartForUser() {
+    state.cart = [];
+    if (!state.user || role() !== "customer") return;
     try {
-      response = await fetch(`${API_URL}?${query.toString()}`, fetchOptions);
+      const saved = localStorage.getItem(CART_STORAGE_PREFIX + encodeURIComponent(state.user.username.toLowerCase()));
+      const parsed = saved ? JSON.parse(saved) : [];
+      state.cart = Array.isArray(parsed) ? parsed.filter((item) =>
+        item && typeof item.code === "string" && Number.isInteger(Number(item.quantity)) &&
+        Number(item.quantity) > 0 && Number(item.quantity) <= 20
+      ) : [];
     } catch (error) {
-      throw new Error("Tidak dapat menghubungi API XAMPP. Buka aplikasi melalui http://localhost dan pastikan Apache aktif.");
+      console.error("Could not read the customer's saved cart.", error);
+      state.cart = [];
     }
+  }
 
-    let payload;
+  function saveCartForUser() {
+    if (!state.user || role() !== "customer") return;
     try {
-      payload = await response.json();
+      localStorage.setItem(
+        CART_STORAGE_PREFIX + encodeURIComponent(state.user.username.toLowerCase()),
+        JSON.stringify(state.cart)
+      );
     } catch (error) {
-      throw new Error("API tidak mengirim JSON yang valid. Periksa konfigurasi PHP dan log Apache.");
+      console.error("Could not save the customer's cart.", error);
+      showToast("Keranjang tidak dapat disimpan di browser ini.", true);
     }
-    if (!response.ok) {
-      if (response.status === 401 && route !== "login") {
-        setRole(null);
-      }
-      const error = new Error(payload.error || `Permintaan gagal (${response.status}).`);
-      error.code = payload.code;
-      throw error;
-    }
-    return payload;
-  }
-
-  async function refreshProducts() {
-    const result = await apiRequest("products");
-    state.products = result.products;
-    state.installationFee = Number(result.installationFee);
-    state.apiReady = true;
-    await refreshAdditionalCatalogs();
-    populateConsultOptions();
-    renderPublicProductCatalog();
-    renderCatalog();
-    renderCart();
-  }
-
-  async function refreshAdditionalCatalogs() {
-    const [oil, battery, services] = await Promise.all([
-      apiRequest("catalog-items", { query: { category: "oil" } }),
-      apiRequest("catalog-items", { query: { category: "battery" } }),
-      apiRequest("services")
-    ]);
-    state.catalogItems = [
-      ...(oil.items.length ? oil.items : catalogFallbackItems("oil")),
-      ...(battery.items.length ? battery.items : catalogFallbackItems("battery"))
-    ];
-    state.services = services.services;
-    renderAdditionalCatalogs();
-  }
-
-  function catalogFallbackItems(category) {
-    if (category === "oil") {
-      return [
-        { code: "OIL-SHELL", category: "oil", brand: "Shell", name: "Shell Advance", specification: "4T 10W-40 · 1 liter · Synthetic", price: 85000, stock: 12, active: true, demo: true },
-        { code: "OIL-MPX", category: "oil", brand: "Honda", name: "Oli MPX", specification: "4T 10W-30 · 1 liter · JASO MB", price: 65000, stock: 18, active: true, demo: true },
-        { code: "OIL-MOTUL", category: "oil", brand: "Motul", name: "Motul 10W-40", specification: "4T 10W-40 · 1 liter · Semi Synthetic", price: 95000, stock: 9, active: true, demo: true },
-        { code: "OIL-YAMALUBE", category: "oil", brand: "Yamaha", name: "Oli Yamalube", specification: "4T 10W-40 · 1 liter · Matic", price: 72000, stock: 15, active: true, demo: true }
-      ];
-    }
-    return [
-      { code: "BAT-MOTOX", category: "battery", brand: "Motobatt", name: "Aki Motobatt", specification: "12V 5Ah · MF · Sepeda motor", price: 425000, stock: 5, active: true, demo: true },
-      { code: "BAT-GS", category: "battery", brand: "GS Astra", name: "Aki GS Astra", specification: "12V 5Ah · MF · Penerangan stabil", price: 315000, stock: 8, active: true, demo: true },
-      { code: "BAT-YUASA", category: "battery", brand: "Yuasa", name: "Aki Yuasa", specification: "12V 5Ah · MF · Kering", price: 390000, stock: 7, active: true, demo: true }
-    ];
-  }
-
-  async function initializeBackend() {
-    if (window.MASTER_BAN_STATIC_MODE) {
-      initializeStaticPreview();
-      return;
-    }
-
-    try {
-      const result = await apiRequest("me");
-      state.csrf = result.csrf;
-      await refreshProducts();
-      setRole(result.user);
-    } catch (error) {
-      if (error.code === "BACKEND_NOT_CONFIGURED") {
-        initializeStaticPreview();
-        return;
-      }
-      setRole(null);
-      showToast(error.message, true);
-    }
-  }
-
-  function initializeStaticPreview() {
-    state.staticPreview = true;
-    state.products = window.MASTER_BAN_DATA.products.map(product => ({ ...product }));
-    state.catalogItems = [
-      ...catalogFallbackItems("oil"),
-      ...catalogFallbackItems("battery")
-    ];
-    state.services = [];
-    document.body.classList.add("is-static");
-    setRole(null);
-    populateConsultOptions();
-    renderPublicProductCatalog();
-    renderCatalog();
-    renderAdditionalCatalogs();
-    renderCart();
-
-    const notice = document.createElement("aside");
-    notice.className = "wrap note-demo deployment-notice";
-    notice.setAttribute("role", "status");
-    notice.textContent = "Mode pratinjau Vercel: katalog dan rekomendasi memakai data contoh. Login, pengelolaan admin, dan penyimpanan transaksi memerlukan backend PHP/MySQL.";
-    $("main").before(notice);
-
-    const loginHint = document.createElement("p");
-    loginHint.className = "hint";
-    loginHint.textContent = "Mode demo: login dan pendaftaran memerlukan backend PHP/MySQL publik.";
-    $("#loginCard").append(loginHint);
   }
 
   function showToast(message, isError) {
-    const toast = $("#toast");
-    toast.textContent = message;
-    toast.classList.toggle("is-error", Boolean(isError));
-    toast.classList.add("is-visible");
+    const region = byId("toastRegion");
+    region.textContent = message;
+    region.className = `toast-region is-visible${isError ? " is-error" : ""}`;
     window.clearTimeout(state.toastTimer);
-    state.toastTimer = window.setTimeout(() => toast.classList.remove("is-visible"), 2800);
+    state.toastTimer = window.setTimeout(() => { region.className = "toast-region"; }, 4200);
   }
 
-  function setRole(session) {
-    state.session = session;
-    $("#loginCard").hidden = false;
-    $("#registerCard").hidden = true;
-    document.body.classList.remove("is-guest", "is-member", "is-admin");
-    document.body.classList.add(session ? (session.role === "admin" ? "is-admin" : "is-member") : "is-guest");
-    $("#who").textContent = session ? `${session.name} · ${session.role === "admin" ? "Admin" : "Pengguna"}` : "Anda belum masuk";
-    renderCatalog();
-    renderPublicProductCatalog();
-    renderAdditionalCatalogs();
-    if (state.apiReady) renderCart();
-    renderWeights();
-    if (state.view === "saw") renderSaw();
-    syncSelectedMenu();
+  function notice(message, isError) {
+    const element = byId("systemNotice");
+    element.hidden = !message;
+    element.textContent = message || "";
+    element.classList.toggle("notice-error", Boolean(isError));
   }
 
-  function openTab(name) {
-    const target = $(`#view-${CSS.escape(name)}`);
-    if (!target) return;
-    if ((name === "transaksi" || name === "saw") && !state.session && !state.staticPreview) {
-      showToast("Silakan masuk terlebih dahulu untuk membuka halaman ini.", true);
-      openTab("masuk");
-      return;
+  async function api(route, method, payload) {
+    const headers = { Accept: "application/json" };
+    const controllerRoutes = {
+      products: "api/controllers/products.php",
+      "saw-weights": method === "POST" ? "api/controllers/saw_weights.php" : "",
+      orders: method === "POST" ? "api/controllers/checkout.php" : "",
+      payment: method === "POST" ? "api/controllers/payments.php" : "",
+    };
+    const endpoint = controllerRoutes[route] || `api/index.php?route=${encodeURIComponent(route)}`;
+    if (method !== "GET") {
+      headers["Content-Type"] = "application/json";
+      if (state.csrf) headers["X-CSRF-Token"] = state.csrf;
     }
-    if (name === "saw" && !state.staticPreview && state.session.role !== "admin") {
-      showToast("Halaman perhitungan SAW hanya tersedia untuk admin.", true);
-      return;
+    let response;
+    try {
+      response = await fetch(endpoint, {
+        method,
+        headers,
+        credentials: "same-origin",
+        body: method === "GET" ? undefined : JSON.stringify(payload || {}),
+      });
+    } catch (error) {
+      throw new Error("Backend tidak dapat dijangkau. Aktifkan PHP/MySQL dan periksa konfigurasi API.");
     }
-    $$(".view").forEach(view => view.classList.toggle("is-active", view === target));
-    $("#menuLabel").textContent = ({ beranda: "Beranda", layanan: "Layanan", oli: "Oli", aki: "Aki", servis: "Servis", outlet: "Outlet", konsultasi: "Konsultasi ban", katalog: "Katalog ban", transaksi: "Transaksi", saw: "Perhitungan SAW", masuk: "Masuk" })[name] || name;
-    $$("#menuPanel [data-tab]").forEach(button => button.classList.toggle("is-selected", button.dataset.tab === name));
-    $("#menuPanel").hidden = true;
-    $("#menuBtn").setAttribute("aria-expanded", "false");
-    state.view = name;
-    if (name === "outlet") renderOutlets();
-    if (name === "katalog") renderCatalog();
-    if (name === "konsultasi") renderPublicProductCatalog();
-    if (name === "oli" || name === "aki" || name === "servis") renderAdditionalCatalogs();
-    if (name === "konsultasi") {
-      populateConsultOptions();
-      renderWeights();
-      if (!state.ranked.length) renderEmptyResults("Lengkapi kebutuhan pelanggan lalu hitung rekomendasi untuk melihat peringkat ban.");
+    let result;
+    try {
+      result = await response.json();
+    } catch (error) {
+      throw new Error(`Respons backend tidak valid (HTTP ${response.status}).`);
     }
-    if (name === "transaksi") renderCart();
-    if (name === "saw") renderSaw();
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  }
-
-  function syncSelectedMenu() {
-    $$("#menuPanel [data-tab]").forEach(button => button.classList.toggle("is-selected", button.dataset.tab === state.view));
-  }
-
-  function activeProducts() {
-    return state.products.filter(product => product.active && Number(product.stock) > 0);
-  }
-
-  function renderPublicProductCatalog() {
-    const grid = $("#tyreCatalogGrid");
-    if (!grid) return;
-
-    const products = state.products.filter(product => product.active);
-    const brands = [...new Set(products.map(product => product.brand))].sort();
-    const sizes = [...new Set(products.map(product => product.size))].sort();
-    const brandSelect = $("#tyreBrand");
-    const brandValue = brandSelect.value;
-    brandSelect.innerHTML = `<option value="">Semua merek</option>${brands.map(brand => `<option value="${escapeHTML(brand)}">${escapeHTML(brand)}</option>`).join("")}`;
-    brandSelect.value = brands.includes(brandValue) ? brandValue : "";
-    const sizeSelect = $("#tyreSize");
-    const sizeValue = sizeSelect.value;
-    sizeSelect.innerHTML = `<option value="">Semua ukuran</option>${sizes.map(size => `<option value="${escapeHTML(size)}">${escapeHTML(size)}</option>`).join("")}`;
-    sizeSelect.value = sizes.includes(sizeValue) ? sizeValue : "";
-
-    const query = $("#tyreSearch").value.trim().toLowerCase();
-    const brand = brandSelect.value;
-    const size = sizeSelect.value;
-    const type = $("#tyreType").value;
-    const filtered = products.filter(product =>
-      (!brand || product.brand === brand) &&
-      (!size || product.size === size) &&
-      (!type || product.type === type) &&
-      (!query || `${product.brand} ${product.name} ${product.size} ${product.type}`.toLowerCase().includes(query))
-    );
-    const pages = Math.max(1, Math.ceil(filtered.length / state.productCatalogPageSize));
-    state.productCatalogPage = Math.min(state.productCatalogPage, pages);
-    const first = (state.productCatalogPage - 1) * state.productCatalogPageSize;
-    const pageProducts = filtered.slice(first, first + state.productCatalogPageSize);
-
-    $("#tyreCatalogCount").textContent = `${products.length} produk`;
-    $("#tyreCatalogMeta").textContent = filtered.length
-      ? `Menampilkan ${first + 1}–${first + pageProducts.length} dari ${filtered.length} ban aktif`
-      : "Tidak ada ban yang cocok. Coba kata kunci atau filter lain.";
-    grid.innerHTML = pageProducts.length ? pageProducts.map(product => {
-      const inStock = Number(product.stock) > 0;
-      return `
-        <article class="tyre-product-card">
-          <div class="tyre-product-image">
-           <img src="assets/produk-ban/ilustrasi-ban.svg" alt="Ilustrasi ban motor" loading="lazy" decoding="async">
-          </div>
-          <div class="tyre-product-content">
-           <h3>${escapeHTML(product.brand)} ${escapeHTML(product.name)}</h3>
-           <p class="tyre-product-spec">${escapeHTML(product.size)} · ${escapeHTML(product.type)}</p>
-           <strong class="tyre-product-price">${money(product.price)}</strong>
-           <span class="tag ${inStock ? "" : "tag-danger"}">${inStock ? `Stok ${Number(product.stock)}` : "Stok habis"}</span>
-           <div class="tyre-product-actions">
-            <button type="button" class="btn btn-ghost btn-sm" data-product-view="${escapeHTML(product.code)}">Detail</button>
-            <button type="button" class="btn btn-primary btn-sm" data-cart-add="${escapeHTML(product.code)}" ${inStock ? "" : "disabled"}>Pilih</button>
-           </div>
-          </div>
-        </article>`;
-    }).join("") : '<div class="empty-state">Belum ada produk ban aktif untuk ditampilkan.</div>';
-    $("#tyreCatalogPager").innerHTML = filtered.length > state.productCatalogPageSize
-      ? `<button type="button" data-product-page="${Math.max(1, state.productCatalogPage - 1)}" aria-label="Halaman sebelumnya" ${state.productCatalogPage === 1 ? "disabled" : ""}>‹ Sebelumnya</button>${Array.from({ length: pages }, (_, index) => `<button type="button" class="${state.productCatalogPage === index + 1 ? "is-active" : ""}" data-product-page="${index + 1}" aria-label="Halaman ${index + 1}" ${state.productCatalogPage === index + 1 ? 'aria-current="page"' : ""}>${index + 1}</button>`).join("")}<button type="button" data-product-page="${Math.min(pages, state.productCatalogPage + 1)}" aria-label="Halaman berikutnya" ${state.productCatalogPage === pages ? "disabled" : ""}>Berikutnya ›</button>`
-      : "";
-  }
-
-  function populateConsultOptions() {
-    const products = activeProducts();
-    const sizes = [...new Set(products.map(product => product.size))].sort();
-    const size = $("#f-size");
-    const previousSize = size.value;
-    size.innerHTML = `<option value="">Pilih ukuran ban</option>${sizes.map(item => `<option value="${escapeHTML(item)}">${escapeHTML(item)}</option>`).join("")}`;
-    if (sizes.includes(previousSize)) size.value = previousSize;
-    $("#motorList").innerHTML = ["Honda Vario 125", "Honda Beat", "Honda Scoopy", "Yamaha NMAX", "Yamaha Mio", "Yamaha Aerox", "Suzuki Nex"].map(model => `<option value="${model}"></option>`).join("");
-    const budget = $("#f-budget");
-    if (!budget.options.length) {
-      budget.innerHTML = `<option value="0">Tidak dibatasi</option><option value="250000">Maks. Rp250.000</option><option value="350000">Maks. Rp350.000</option><option value="450000">Maks. Rp450.000</option><option value="600000">Maks. Rp600.000</option>`;
+    if (result.csrf) state.csrf = result.csrf;
+    if (!response.ok) {
+      const failure = new Error(result.error || `Permintaan gagal (HTTP ${response.status}).`);
+      failure.status = response.status;
+      throw failure;
     }
+    return result;
   }
 
-  function selectedType() {
-    return $('input[name="type"]:checked').value;
+  function normalizeProduct(product) {
+    const match = String(product.size || "").match(/-(\d{2})$/);
+    return {
+      ...product,
+      ring: Number(product.ring) || (match ? Number(match[1]) : 0),
+      price: Number(product.price),
+      stock: Math.max(0, Number(product.stock) || 0),
+      active: product.active !== false && Number(product.active) !== 0,
+    };
   }
 
-  function getEligibleProducts() {
-    const size = $("#f-size").value;
-    if (!size) return [];
-    const type = selectedType();
-    const budget = Number($("#f-budget").value);
-    return activeProducts().filter(product => (!size || product.size === size) &&
-      (type === "Sesuaikan" || product.type === type) &&
-      (!budget || product.price <= budget));
+  function products(includeInactive) {
+    return state.products.map(normalizeProduct).filter((product) => includeInactive || product.active);
   }
 
-  function normalizeWeights(weights) {
-    const total = criteria.reduce((sum, item) => sum + Math.max(0, Number(weights[item.key]) || 0), 0);
-    if (!total) return profiles.harian;
-    return Object.fromEntries(criteria.map(item => [item.key, Math.max(0, Number(weights[item.key]) || 0) / total]));
+  function productByCode(code) {
+    return products().find((product) => product.code === code);
   }
 
-  function renderWeights() {
-    const normalized = normalizeWeights(state.weights);
-    $("#weightList").innerHTML = criteria.map(item => {
-      const percent = Math.round(normalized[item.key] * 100);
-      return `<div class="weight-row"><label for="weight-${item.key}">${item.label}</label><input id="weight-${item.key}" type="range" min="1" max="100" value="${percent}" data-weight="${item.key}" aria-label="Bobot ${item.label}"><span class="weight-value">${percent}%</span></div>`;
-    }).join("");
+  function role() {
+    return state.user && state.user.role === "member" ? "customer" : state.user && state.user.role;
   }
 
-  function calculateRecommendations() {
-    if (!$("#f-size").value) {
-      state.ranked = [];
-      renderEmptyResults("Pilih ukuran ban terlebih dahulu agar rekomendasi hanya membandingkan ban yang sesuai.");
-      $("#resultMeta").textContent = "Ukuran ban belum dipilih.";
-      $("#f-size").focus();
-      return;
+  function appBasePath() {
+    const pathname = window.location.pathname;
+    const normalized = pathname.replace(/\/+$/, "");
+    const lastSegment = normalized.slice(normalized.lastIndexOf("/") + 1);
+    if (["login", "register", "kode_program.html"].includes(lastSegment)) {
+      return normalized.slice(0, normalized.length - lastSegment.length);
     }
-    const pool = getEligibleProducts();
-    if (!pool.length) {
-      state.ranked = [];
-      renderEmptyResults("Belum ada ban stok tersedia yang cocok. Coba ukuran, tipe, atau kisaran anggaran lain.");
-      $("#resultMeta").textContent = "Tidak ada produk yang sesuai dengan filter.";
-      return;
-    }
-    const weights = normalizeWeights(state.weights);
-    const minPrice = Math.min(...pool.map(product => Number(product.price)));
-    const maxValues = Object.fromEntries(criteria.filter(item => item.kind === "benefit").map(item => [item.key, Math.max(...pool.map(product => Number(product[item.key]) || 0))]));
-    state.ranked = pool.map(product => {
-      const score = criteria.reduce((total, item) => {
-        const value = Number(product[item.key]) || 0;
-        const normalized = item.kind === "cost" ? minPrice / value : (maxValues[item.key] ? value / maxValues[item.key] : 0);
-        return total + normalized * weights[item.key];
-      }, 0);
-      return { product, score };
-    }).sort((a, b) => b.score - a.score || a.product.price - b.product.price);
-    const customer = $("#f-customer").value.trim();
-    $("#resultMeta").textContent = `${state.ranked.length} pilihan sesuai${customer ? ` untuk ${customer}` : ""}. Skor dihitung dari bobot kriteria yang dipilih.`;
-    $("#results").innerHTML = state.ranked.map(({ product, score }, index) => `
-      <article class="rank-card">
-        <div class="rank-num">${index === 0 ? "★" : `#${index + 1}`}</div>
-        <div><h3>${escapeHTML(product.brand)} ${escapeHTML(product.name)}</h3>
-          <p>${escapeHTML(product.size)} · ${escapeHTML(product.type)} · Stok ${product.stock}</p>
-          <strong>${money(product.price)}</strong>
-          <div class="rank-actions">
-            <button type="button" class="btn btn-ghost btn-sm" data-product-view="${escapeHTML(product.code)}">Detail</button>
-            <button type="button" class="btn btn-primary btn-sm" data-cart-add="${escapeHTML(product.code)}">Pilih ban</button>
-          </div>
-        </div>
-        <div class="rank-score">${score.toFixed(4)}<small class="hint" style="display:block">Skor SAW</small></div>
-      </article>`).join("");
+    return pathname.endsWith("/") ? pathname : pathname.slice(0, pathname.lastIndexOf("/") + 1);
   }
 
-  function renderEmptyResults(message) {
-    $("#results").innerHTML = `<div class="empty-state">${escapeHTML(message)}</div>`;
+  function authUrl(page) {
+    return `${appBasePath()}${page}`;
+  }
+
+  function appUrl() {
+    return `${appBasePath()}kode_program.html#/dashboard`;
+  }
+
+  function updateAuthPage() {
+    const lastSegment = window.location.pathname.replace(/\/+$/, "").split("/").pop();
+    const hashRoute = window.location.hash.replace(/^#\/?/, "").split("?")[0];
+    const isRegister = lastSegment === "register" || hashRoute === "register";
+    byId("loginForm").hidden = isRegister;
+    byId("registerForm").hidden = !isRegister;
+    byId("authFootnote").hidden = isRegister;
+    byId("authTitle").innerHTML = isRegister
+      ? 'Daftar pelanggan di <span>Master Ban</span>'
+      : 'Masuk ke <span>Master Ban</span>';
+    byId("authDescription").textContent = isRegister
+      ? "Buat akun pelanggan untuk menggunakan layanan Master Ban."
+      : "Gunakan akun pelanggan atau staf untuk melanjutkan.";
+    byId("authFootnote").textContent = "Akses staf dibuat oleh administrator. Tidak tersedia akun otomatis atau mode demo.";
+    byId("authBrand").href = authUrl("login");
+    byId("loginRegisterLink").href = authUrl("register");
+    byId("registerLoginLink").href = authUrl("login");
+  }
+
+  function setAuthView(isAuthenticated) {
+    byId("authView").hidden = isAuthenticated;
+    byId("appShell").hidden = !isAuthenticated;
+    document.body.classList.toggle("is-authenticated", isAuthenticated);
+  }
+
+  function routeForRole() {
+    let requested = (window.location.hash.replace(/^#\/?/, "").split("?")[0] || "dashboard").replace(/\/+$/, "");
+    if (requested === "saw/kriteria") requested = "kriteria";
+    const routes = {
+      dashboard: ["customer", "technician", "admin", "cashier"],
+      katalog: ["customer"],
+      rekomendasi: ["customer", "technician", "admin"],
+      pembayaran: ["customer"],
+      "master-ban": ["technician", "admin"],
+      kriteria: ["technician", "admin"],
+      kasir: ["cashier", "admin"],
+      akun: ["customer", "technician", "admin", "cashier"],
+      "akun-staf": ["admin"],
+    };
+    const target = routes[requested] && routes[requested].includes(role()) ? requested : "dashboard";
+    if (target !== requested) history.replaceState(null, "", `#/dashboard`);
+    document.querySelectorAll("[data-app-page]").forEach((section) => {
+      section.hidden = section.dataset.appPage !== target;
+    });
+    document.querySelectorAll("[data-nav]").forEach((link) => {
+      link.classList.toggle("is-active", link.dataset.nav === target);
+      link.setAttribute("aria-current", link.dataset.nav === target ? "page" : "false");
+    });
+    const titles = {
+      dashboard: "Dashboard", katalog: "Katalog Ban", rekomendasi: "Perhitungan SAW",
+      pembayaran: "Keranjang & Riwayat", "master-ban": "Manajemen Ban",
+      kriteria: "Kriteria & Bobot SAW", kasir: "Transaksi / Kasir",
+      akun: "Akun Saya", "akun-staf": "Pengguna & Peran",
+    };
+    byId("pageTitle").textContent = titles[target];
+    document.querySelectorAll("[data-roles]").forEach((element) => {
+      element.hidden = !element.dataset.roles.split(/\s+/).includes(role());
+    });
+    document.querySelectorAll(".staff-only").forEach((element) => {
+      element.hidden = !["technician", "admin"].includes(role());
+    });
+    byId("appSidebar").classList.remove("is-open");
+    byId("menuToggle").setAttribute("aria-expanded", "false");
+  }
+
+  function updateUser() {
+    const currentRole = role();
+    const name = state.user.name || state.user.username;
+    const initials = name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
+    byId("profileName").textContent = name;
+    byId("profileRole").textContent = ROLE_LABELS[currentRole] || "Pengguna";
+    byId("profileAvatar").textContent = initials || "MB";
+    byId("headerUserName").textContent = name;
+    byId("accountName").textContent = name;
+    byId("accountUsername").textContent = state.user.username;
+    byId("accountRoleLabel").textContent = ROLE_LABELS[currentRole] || "Pengguna";
+    byId("accountRoleDetail").textContent = ROLE_LABELS[currentRole] || "Pengguna";
+    byId("accountAvatar").textContent = initials || "MB";
+    if (currentRole === "customer") byId("customerName").value = name;
+  }
+
+  function formatProductName(product) {
+    const name = String(product.name || "").trim();
+    const brand = String(product.brand || "").trim();
+    return brand ? name.replace(new RegExp(`^(?:BL\\s+)?${brand.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s+`, "i"), "").trim() || name : name;
   }
 
   function renderCatalog() {
-    if (!$("#catBody")) return;
-    const brands = [...new Set(state.products.map(product => product.brand))].sort();
-    const sizes = [...new Set(state.products.map(product => product.size))].sort();
-    const brandSelect = $("#cat-brand");
-    const brandValue = brandSelect.value;
-    brandSelect.innerHTML = `<option value="">Semua merek</option>${brands.map(brand => `<option value="${escapeHTML(brand)}">${escapeHTML(brand)}</option>`).join("")}`;
-    brandSelect.value = brands.includes(brandValue) ? brandValue : "";
-    const sizeSelect = $("#cat-size");
-    const sizeValue = sizeSelect.value;
-    sizeSelect.innerHTML = `<option value="">Semua ukuran</option>${sizes.map(size => `<option value="${escapeHTML(size)}">${escapeHTML(size)}</option>`).join("")}`;
-    sizeSelect.value = sizes.includes(sizeValue) ? sizeValue : "";
-
-    const query = $("#catSearch").value.trim().toLowerCase();
-    const selectedBrand = brandSelect.value;
-    const selectedSize = sizeSelect.value;
-    const selectedTypeFilter = $("#cat-type").value;
-    const activeStatus = $("#cat-status").value !== "nonaktif";
-    const filtered = state.products.filter(product =>
-      product.active === activeStatus &&
-      (!selectedBrand || product.brand === selectedBrand) &&
-      (!selectedSize || product.size === selectedSize) &&
-      (!selectedTypeFilter || product.type === selectedTypeFilter) &&
-      (!query || `${product.code} ${product.brand} ${product.name} ${product.size}`.toLowerCase().includes(query))
-    );
-    const pages = Math.max(1, Math.ceil(filtered.length / state.pageSize));
-    state.catalogPage = Math.min(state.catalogPage, pages);
-    const pageRows = filtered.slice((state.catalogPage - 1) * state.pageSize, state.catalogPage * state.pageSize);
-    $("#catCount").textContent = state.staticPreview
-      ? `${filtered.length} produk ${activeStatus ? "aktif" : "nonaktif"} · Data contoh pratinjau`
-      : `${filtered.length} produk ${activeStatus ? "aktif" : "nonaktif"} · Tersimpan di database`;
-    $("#catBody").innerHTML = pageRows.length ? pageRows.map(product => `
-      <tr>
-        <td><strong>${escapeHTML(product.code)}</strong></td>
-        <td>${escapeHTML(product.brand)}<br><span class="hint">${escapeHTML(product.name)}</span></td>
-        <td>${escapeHTML(product.size)}</td><td>${escapeHTML(product.type)}</td>
-        <td class="num">${money(product.price)}</td><td>${product.durability}/5</td><td>${product.comfort}/5</td><td>${product.grip}/5</td>
-        <td>${product.stock === 0 ? '<span class="tag tag-danger">Habis</span>' : product.stock < 4 ? `<span class="tag tag-warn">${product.stock}</span>` : product.stock}</td>
-        <td>${state.session && state.session.role === "admin" ? `<button class="btn btn-ghost btn-sm" data-product-edit="${escapeHTML(product.code)}">Edit</button> <button class="btn btn-ghost btn-sm" data-product-toggle="${escapeHTML(product.code)}">${product.active ? "Nonaktifkan" : "Aktifkan"}</button>` : ""}</td>
-      </tr>`).join("") : `<tr><td colspan="10"><div class="empty-state">Tidak ada produk yang cocok dengan pencarian.</div></td></tr>`;
-    $("#pager").innerHTML = Array.from({ length: pages }, (_, index) => `<button type="button" class="${state.catalogPage === index + 1 ? "is-active" : ""}" data-page="${index + 1}" aria-label="Halaman ${index + 1}">${index + 1}</button>`).join("");
-  }
-
-  function renderAdditionalCatalogs() {
-    renderCatalogItems("oil", "#oilCatalog", "oli");
-    renderCatalogItems("battery", "#batteryCatalog", "aki");
-    renderServices();
-  }
-
-  function renderCatalogItems(category, selector, label) {
-    const container = $(selector);
-    if (!container) return;
-    const items = state.catalogItems.filter(item => item.category === category);
-    if (!items.length) {
-      const message = state.session && state.session.role === "admin"
-        ? `Belum ada data ${label}. Tambahkan produk untuk menampilkannya di katalog.`
-        : `Belum ada data ${label} yang tersedia saat ini.`;
-      container.innerHTML = `<div class="empty-state">${escapeHTML(message)}</div>`;
-      return;
-    }
-
-    container.innerHTML = items.map(item => `
-      <article class="catalog-product-card ${category === "oil" ? "oil-product" : "battery-product"}">
-        <div class="catalog-product-visual" aria-hidden="true">
-          <div class="catalog-product-bottle">
-            <span class="bottle-cap"></span>
-            <span class="bottle-brand">${escapeHTML(item.brand)}</span>
-            <span class="bottle-name">${escapeHTML(item.name)}</span>
-          </div>
-          ${item.active ? "" : '<span class="tag tag-danger catalog-status">Nonaktif</span>'}
-        </div>
-        <div class="catalog-product-info">
-          <h2>${escapeHTML(category === "oil" ? item.name : item.brand)}</h2>
-          <p>${escapeHTML(item.specification)}</p>
-          <div class="catalog-product-meta">
-            <strong>${money(item.price)}</strong>
-            <span class="${item.stock > 0 ? "tag" : "tag tag-danger"}">${item.stock > 0 ? `Stok ${item.stock}` : "Stok habis"}</span>
-          </div>
-          ${state.session && state.session.role === "admin" && !item.demo ? `<div class="inventory-actions"><button class="btn btn-ghost btn-sm" type="button" data-catalog-edit="${escapeHTML(item.code)}">Edit</button><button class="btn btn-ghost btn-sm" type="button" data-catalog-toggle="${escapeHTML(item.code)}">${item.active ? "Nonaktifkan" : "Aktifkan"}</button></div>` : ""}
-        </div>
+    const search = byId("catalogSearch").value.trim().toLocaleLowerCase("id");
+    const ring = byId("catalogRing").value;
+    const type = byId("catalogType").value;
+    const sort = byId("catalogSort").value;
+    let list = products().filter((product) => {
+      const text = `${product.name} ${product.brand} ${product.size} ${product.type}`.toLocaleLowerCase("id");
+      return (!search || text.includes(search)) && (!ring || product.ring === Number(ring)) && (!type || product.type === type);
+    });
+    list.sort((a, b) => sort === "price-low" ? a.price - b.price : sort === "price-high" ? b.price - a.price : a.name.localeCompare(b.name, "id", { numeric: true }));
+    const pageCount = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+    state.page = Math.min(state.page, pageCount);
+    const first = (state.page - 1) * PAGE_SIZE;
+    const rows = list.slice(first, first + PAGE_SIZE);
+    byId("productTotal").textContent = String(products().length);
+    byId("catalogCount").textContent = `${list.length} produk ditemukan`;
+    byId("catalogNavCount").textContent = String(products().length);
+    byId("catalogEmpty").hidden = list.length > 0;
+    byId("catalogGrid").innerHTML = rows.map((product) => `
+      <article class="product-card">
+        <div class="product-card-top"><span class="product-brand">${escapeHtml(product.brand)}</span><span class="ring-tag">RING ${product.ring}</span></div>
+        <div class="product-tire" aria-hidden="true"><span>MB</span></div>
+        <div class="product-info"><h3>${escapeHtml(formatProductName(product))}</h3>
+          <div class="product-tags"><span>${escapeHtml(product.size)}</span><span>${escapeHtml(product.type)}</span></div>
+          <strong class="product-price">${money.format(product.price)}</strong><p class="availability-note">${product.stock} tersedia</p></div>
+        <button class="button button-secondary add-button" data-add-code="${escapeHtml(product.code)}" type="button" ${product.stock < 1 ? "disabled" : ""}>${product.stock < 1 ? "Stok habis" : "Tambah ke keranjang"} <span>+</span></button>
       </article>`).join("");
+    byId("catalogPagination").innerHTML = list.length > PAGE_SIZE
+      ? `<button type="button" data-page="${state.page - 1}" ${state.page <= 1 ? "disabled" : ""}>← Sebelumnya</button><span>Halaman ${state.page} dari ${pageCount}</span><button type="button" data-page="${state.page + 1}" ${state.page >= pageCount ? "disabled" : ""}>Berikutnya →</button>` : "";
+    renderAdminProducts();
   }
 
-  function renderServices() {
-    const container = $("#serviceCatalog");
-    if (!container) return;
-    if (!state.services.length) {
-      if (state.staticPreview) {
-        container.innerHTML = `
-          <article class="inventory-card">
-            <h2 class="card-title">Servis sepeda motor</h2>
-            <p>Pemeriksaan rutin, ganti ban, dan perbaikan ringan dalam satu kunjungan.</p>
-            <p class="hint">Informasi tarif dan durasi dapat dikonfirmasi ke outlet.</p>
-          </article>`;
-        return;
-      }
-      const message = state.session && state.session.role === "admin"
-        ? "Belum ada data layanan servis. Tambahkan layanan agar tersedia di katalog."
-        : "Belum ada data layanan servis yang tersedia saat ini.";
-      container.innerHTML = `<div class="empty-state">${escapeHTML(message)}</div>`;
+  function populateSizeOptions() {
+    const ring = Number(byId("recommendRing").value);
+    const select = byId("recommendSize");
+    const previous = select.value;
+    const sizes = [...new Set(products().filter((item) => item.ring === ring).map((item) => item.size))].sort((a, b) => a.localeCompare(b, "id", { numeric: true }));
+    select.innerHTML = '<option value="">Semua ukuran pada ring</option>' + sizes.map((size) => `<option value="${escapeHtml(size)}">${escapeHtml(size)}</option>`).join("");
+    if (sizes.includes(previous)) select.value = previous;
+  }
+
+  function renderRanking() {
+    const visible = state.showAllRanked ? state.ranking : state.ranking.slice(0, 5);
+    byId("rankingList").innerHTML = visible.map((product, index) => `
+      <article class="ranking-card"><span class="rank-number">${String(index + 1).padStart(2, "0")}</span>
+      <div class="rank-main"><span class="product-brand">${escapeHtml(product.brand)} · RING ${product.ring}</span><h4>${escapeHtml(formatProductName(product))}</h4><span class="rank-meta">${escapeHtml(product.size)} · ${escapeHtml(product.type)}</span></div>
+      <div class="rank-score"><span>Nilai preferensi</span><strong>${product.preference.toFixed(4)}</strong><small>${money.format(product.price)}</small></div>
+      <button class="button button-secondary button-small" data-add-code="${escapeHtml(product.code)}" type="button">Tambah</button></article>`).join("");
+    byId("showAllResults").hidden = state.ranking.length <= 5;
+    byId("showAllResults").textContent = state.showAllRanked ? "Tampilkan Top 5" : `Lihat semua ${state.ranking.length} peringkat`;
+  }
+
+  function renderCalculationTable() {
+    const rows = state.ranking.map((product, index) => `<tr><td>${index + 1}</td><td>${escapeHtml(formatProductName(product))}<small>${escapeHtml(product.size)} · ${escapeHtml(product.type)}</small></td>
+      <td>${money.format(product.ratings.price)}</td><td>${product.ratings.type}</td><td>${product.ratings.size}</td>
+      <td>${product.normalized.price.toFixed(4)}</td><td>${product.normalized.type.toFixed(4)}</td><td>${product.normalized.size.toFixed(4)}</td>
+      <td>${product.weighted.price.toFixed(4)}</td><td>${product.weighted.type.toFixed(4)}</td><td>${product.weighted.size.toFixed(4)}</td><td><strong>${product.preference.toFixed(4)}</strong></td></tr>`).join("");
+    byId("matrixTableWrap").innerHTML = `<div class="table-scroll"><table class="calculation-table"><thead><tr><th rowspan="2">Urut</th><th rowspan="2">Produk</th><th colspan="3">Matriks keputusan (X)</th><th colspan="3">Normalisasi (R)</th><th colspan="3">Bobot × R</th><th rowspan="2">Preferensi</th></tr><tr><th>Harga</th><th>Jenis</th><th>Ukuran</th><th>Harga</th><th>Jenis</th><th>Ukuran</th><th>Harga</th><th>Jenis</th><th>Ukuran</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  }
+
+  function calculateRecommendations(event) {
+    event.preventDefault();
+    try {
+      state.ranking = window.MasterBanSAW.calculate(products(), {
+        ring: byId("recommendRing").value,
+        size: byId("recommendSize").value,
+        type: byId("recommendType").value,
+        budget: byId("recommendBudget").value === "" ? null : Number(byId("recommendBudget").value),
+      }, state.weights, state.criteria);
+      state.showAllRanked = false;
+      byId("recommendationResults").hidden = false;
+      byId("resultSummary").textContent = state.ranking.length
+        ? `${state.ranking.length} produk dianalisis. Lima rekomendasi teratas ditampilkan terlebih dahulu.`
+        : "Tidak ada produk yang sesuai. Ubah filter atau batas harga.";
+      renderRanking();
+      renderCalculationTable();
+    } catch (error) { showToast(error.message, true); }
+  }
+
+  function renderCriteria() {
+    const coreKeys = ["price", "type", "size"];
+    const editable = ["admin", "technician"].includes(role());
+    byId("criteriaRows").innerHTML = state.criteria.map((item) => {
+      const key = item.criterionKey;
+      const isCore = coreKeys.includes(key);
+      return `<tr><td>${escapeHtml(item.code)}</td><td>${escapeHtml(item.name)}</td><td><select class="criterion-attribute" data-key="${escapeHtml(key || item.code)}" ${editable && !isCore ? "" : "disabled"}><option value="COST" ${item.attribute === "COST" ? "selected" : ""}>COST</option><option value="BENEFIT" ${item.attribute === "BENEFIT" ? "selected" : ""}>BENEFIT</option></select></td><td><input class="criterion-weight" data-key="${escapeHtml(key || item.code)}" type="number" min="0" max="1" step="0.0001" value="${Number(item.weight).toFixed(4)}" ${isCore && editable ? "" : "readonly"} aria-label="Bobot ${escapeHtml(item.name)}"></td></tr>`;
+    }).join("");
+    const coreTotal = coreKeys.reduce((sum, key) => sum + Number(state.weights[key] || 0), 0);
+    const weightsInputs = [...document.querySelectorAll(".criterion-weight")];
+    const fullTotal = weightsInputs.reduce((sum, input) => sum + Number(input.value || 0), 0);
+    byId("weightTotal").textContent = fullTotal.toFixed(4);
+    byId("weightTotal").classList.toggle("is-invalid", Math.abs(coreTotal - 1) > 0.0001 || Math.abs(fullTotal - 1) > 0.0001);
+    byId("saveWeights").disabled = !editable;
+    byId("saveWeights").textContent = editable ? "Simpan bobot" : "Hanya staf yang dapat mengubah";
+    const subcriteria = state.criteria.flatMap((criterion) => (criterion.subcriteria || []).map((sub) => ({ ...sub, criterionName: criterion.name, criterionCode: criterion.code })));
+    byId("subcriteriaRows").innerHTML = subcriteria.map((sub) => `<tr><td>${escapeHtml(sub.criterionName)}</td><td>${escapeHtml(sub.name)}</td><td>${escapeHtml(sub.rangeDescription)}</td><td>${Number(sub.rating).toFixed(2)}</td><td>${editable ? `<button type="button" class="table-action" data-edit-subcriterion="${Number(sub.id)}">Edit</button> <button type="button" class="table-action danger" data-delete-subcriterion="${Number(sub.id)}">Hapus</button>` : "—"}</td></tr>`).join("") || '<tr><td colspan="5">Belum ada sub-kriteria.</td></tr>';
+    byId("subcriterionParent").innerHTML = state.criteria.map((criterion) => `<option value="${escapeHtml(criterion.code)}">${escapeHtml(criterion.name)}</option>`).join("");
+    byId("customCriteriaRows").innerHTML = state.criteria.filter((criterion) => !coreKeys.includes(criterion.criterionKey)).map((item) => `<div><span>${escapeHtml(item.code)} · ${escapeHtml(item.name)} (${escapeHtml(item.attribute)})</span>${editable ? `<button type="button" class="table-action danger" data-delete-criterion="${Number(item.id)}">Hapus</button>` : ""}</div>`).join("");
+    ["criterionForm", "subcriterionForm"].forEach((id) => {
+      byId(id).querySelectorAll("input,select,button").forEach((control) => { control.disabled = !editable; });
+    });
+  }
+
+  async function saveWeights(event) {
+    event.preventDefault();
+    const values = {};
+    document.querySelectorAll(".criterion-weight").forEach((input) => { values[input.dataset.key] = Number(input.value); });
+    const core = { price: values.price, type: values.type, size: values.size };
+    if (Object.values(core).some((value) => !Number.isFinite(value) || value < 0 || value > 1) ||
+      Math.abs(Object.values(core).reduce((sum, value) => sum + value, 0) - 1) > 0.0001) {
+    showToast("Jumlah bobot harus mendekati 1,0000 (toleransi 0,0001).", true);
       return;
     }
-
-    container.innerHTML = state.services.map(service => `
-      <article class="inventory-card">
-        <div class="card-head">
-          <h2 class="card-title">${escapeHTML(service.name)}</h2>
-          ${service.active ? "" : '<span class="tag tag-danger">Nonaktif</span>'}
-        </div>
-        <p>${escapeHTML(service.description)}</p>
-        <div class="sum-line"><span>Tarif</span><strong>${service.price === 0 ? "Gratis" : money(service.price)}</strong></div>
-        <div class="sum-line"><span>Estimasi durasi</span><strong>${service.durationMinutes > 0 ? `${service.durationMinutes} menit` : "Belum ditentukan"}</strong></div>
-        ${state.session && state.session.role === "admin" ? `<div class="inventory-actions"><button class="btn btn-ghost btn-sm" type="button" data-service-edit="${escapeHTML(service.code)}">Edit</button><button class="btn btn-ghost btn-sm" type="button" data-service-toggle="${escapeHTML(service.code)}">${service.active ? "Nonaktifkan" : "Aktifkan"}</button></div>` : ""}
-      </article>`).join("");
-  }
-
-  function renderOutlets() {
-    const outlets = window.MASTER_BAN_DATA.outlets;
-    $("#outletList").innerHTML = outlets.map((outlet, index) => `
-      <article class="outlet-card ${index === state.selectedOutlet ? "is-selected" : ""}">
-        <h3>${escapeHTML(outlet.name)}</h3>
-        <p>${escapeHTML(outlet.address)}<br>${escapeHTML(outlet.hours)}</p>
-        <button type="button" class="btn btn-ghost btn-sm" data-outlet="${index}">Tampilkan di peta</button>
-      </article>`).join("");
-    const outlet = outlets[state.selectedOutlet] || outlets[0];
-    if (window.L && window.L.map && outlet) {
-      if (!state.map) {
-        state.map = L.map("outletMap").setView([outlet.lat, outlet.lng], 15);
-        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-          attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-          maxZoom: 19
-        }).addTo(state.map);
-        state.mapMarker = L.marker([outlet.lat, outlet.lng]).addTo(state.map);
-      } else {
-        state.map.setView([outlet.lat, outlet.lng], 15);
-        state.mapMarker.setLatLng([outlet.lat, outlet.lng]);
-      }
-      state.mapMarker.bindPopup(`<strong>${escapeHTML(outlet.name)}</strong><br>${escapeHTML(outlet.address)}`);
-      window.setTimeout(() => state.map.invalidateSize(), 50);
-    } else {
-      $("#outletMap").innerHTML = `<div class="map-fallback"><div><strong>Peta outlet</strong><span>${escapeHTML(outlet ? outlet.address : "Alamat outlet belum tersedia.")}</span><p class="hint">Peta interaktif perlu koneksi internet. Alamat cabang ditampilkan di atas.</p><a href="https://www.openstreetmap.org/search?query=${encodeURIComponent(outlet ? outlet.address : "Master Ban Metro")}" target="_blank" rel="noopener noreferrer">Buka peta</a></div></div>`;
-    }
-  }
-
-  function renderSaw() {
-    const size = $("#f-size").value || "Belum dipilih";
-    const type = selectedType();
-    const budget = Number($("#f-budget").value);
-    const pool = getEligibleProducts();
-    $("#sawParams").innerHTML = `<span>Ukuran: ${escapeHTML(size)}</span><span>Tipe: ${escapeHTML(type)}</span><span>Anggaran: ${budget ? money(budget) : "Tidak dibatasi"}</span><span>Alternatif tersedia: ${pool.length}</span>`;
-    const weights = normalizeWeights(state.weights);
-    $("#matW").innerHTML = criteria.map(item => `<div class="sum-line"><span>${item.label}</span><strong>${(weights[item.key] * 100).toFixed(1)}%</strong></div>`).join("");
-    $("#sawFormula").textContent = `W = ${criteria.map(item => `${item.label} ${(weights[item.key] * 100).toFixed(1)}%`).join(" · ")}`;
-    if (!pool.length) {
-      const message = $("#f-size").value ? "Tidak ada alternatif yang cocok dengan parameter konsultasi." : "Pilih ukuran ban di halaman konsultasi untuk membandingkan alternatif yang sesuai.";
-      ["#matX", "#matR", "#matV"].forEach(selector => { $(selector).innerHTML = `<div class="empty-state">${message}</div>`; });
-      return;
-    }
-    const minPrice = Math.min(...pool.map(product => product.price));
-    const maxValues = Object.fromEntries(criteria.filter(item => item.kind === "benefit").map(item => [item.key, Math.max(...pool.map(product => product[item.key]))]));
-    const rows = pool.map(product => {
-      const normalized = Object.fromEntries(criteria.map(item => [item.key, item.kind === "cost" ? minPrice / product.price : product[item.key] / maxValues[item.key]]));
-      const score = criteria.reduce((sum, item) => sum + normalized[item.key] * weights[item.key], 0);
-      return { product, normalized, score };
-    }).sort((a, b) => b.score - a.score);
-    const table = (heading, values) => `<table class="tbl"><thead><tr><th>Alternatif</th>${criteria.map(item => `<th>${item.label}</th>`).join("")}</tr></thead><tbody>${values.map(row => `<tr><td>${escapeHTML(row.product.code)} · ${escapeHTML(row.product.brand)} ${escapeHTML(row.product.name)}</td>${criteria.map(item => `<td>${typeof row[item.key] === "number" ? row[item.key].toFixed(3) : row[item.key]}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
-    $("#matX").innerHTML = table("X", rows.map(row => ({ product: row.product, price: row.product.price, durability: row.product.durability, comfort: row.product.comfort, grip: row.product.grip })));
-    $("#matR").innerHTML = table("R", rows.map(row => ({ product: row.product, ...row.normalized })));
-    $("#matV").innerHTML = `<table class="tbl"><thead><tr><th>Rank</th><th>Produk</th><th>Nilai preferensi</th></tr></thead><tbody>${rows.map((row, index) => `<tr><td>${index + 1}</td><td>${escapeHTML(row.product.brand)} ${escapeHTML(row.product.name)} · ${escapeHTML(row.product.size)}</td><td>${row.score.toFixed(4)}</td></tr>`).join("")}</tbody></table>`;
-  }
-
-  function cartProduct(code) {
-    return state.products.find(product => product.code === code && product.active);
-  }
-
-  function addToCart(code) {
-    if (!state.session && !state.staticPreview) {
-      showToast("Silakan masuk untuk menambahkan ban ke transaksi.", true);
-      openTab("masuk");
-      return;
-    }
-    const product = cartProduct(code);
-    if (!product || product.stock < 1) {
-      showToast("Produk tidak tersedia atau stok sudah habis.", true);
-      return;
-    }
-    const line = state.cart.find(item => item.code === code);
-    if (line && line.qty >= product.stock) {
-      showToast("Jumlah di keranjang sudah mencapai stok yang tersedia.", true);
-      return;
-    }
-    if (line) line.qty += 1;
-    else state.cart.push({ code, qty: 1 });
-    store(STORAGE.cart, state.cart);
-    renderCart();
-    showToast(`${product.brand} ${product.name} ditambahkan ke transaksi.`);
-  }
-
-  function cartTotals() {
-    return state.cart.reduce((totals, item) => {
-      const product = cartProduct(item.code);
-      if (!product) return totals;
-      totals.items += item.qty;
-      totals.products += product.price * item.qty;
-      totals.installation += state.installationFee * item.qty;
-      return totals;
-    }, { items: 0, products: 0, installation: 0 });
+    try {
+      const result = await api("saw-weights", "POST", { weights: core, attributes: values });
+      state.weights = result.weights;
+      state.criteria = result.criteria || state.criteria;
+      renderCriteria();
+      showToast("Bobot dan atribut SAW berhasil disimpan.");
+    } catch (error) { showToast(error.message, true); }
   }
 
   function renderCart() {
-    if (!$("#cartList")) return;
-    if (!state.apiReady && !state.staticPreview) {
-      $("#cartCount").textContent = state.cart.reduce((count, item) => count + item.qty, 0) || "";
+    state.cart = state.cart.filter((item) => productByCode(item.code));
+    saveCartForUser();
+    const lines = state.cart.map((line) => ({ ...productByCode(line.code), quantity: line.quantity })).filter((line) => line.code);
+    const count = lines.reduce((sum, line) => sum + line.quantity, 0);
+    const total = lines.reduce((sum, line) => sum + line.price * line.quantity, 0);
+    byId("cartCount").textContent = String(count);
+    byId("cartSubtitle").textContent = lines.length ? `${lines.length} jenis produk di keranjang.` : "Belum ada produk di keranjang.";
+    byId("cartTotal").textContent = money.format(total);
+    byId("checkoutButton").disabled = !lines.length || lines.some((line) => line.stock < 1 || line.quantity > line.stock);
+    byId("cartItems").innerHTML = lines.length ? lines.map((item) => `<div class="cart-line">
+      <div class="cart-product"><strong>${escapeHtml(formatProductName(item))}</strong><span>${escapeHtml(item.size)} · ${escapeHtml(item.type)}</span><small>${money.format(item.price)} per ban</small></div>
+      <div class="quantity-control"><button type="button" data-cart-change="-1" data-code="${escapeHtml(item.code)}" aria-label="Kurangi">−</button><span>${item.quantity}</span><button type="button" data-cart-change="1" data-code="${escapeHtml(item.code)}" aria-label="Tambah" ${item.quantity >= Math.min(20, item.stock) ? "disabled" : ""}>+</button></div>
+      <strong class="cart-line-total">${money.format(item.price * item.quantity)}</strong><button class="remove-line" type="button" data-cart-remove="${escapeHtml(item.code)}" aria-label="Hapus produk">×</button></div>`).join("") : '<div class="empty-inline">Keranjang masih kosong. Tambahkan ban dari katalog atau hasil rekomendasi.</div>';
+  }
+
+  function paymentLabel(method) {
+    return ({ qris: "QRIS", virtual_account: "Virtual Account Bank", e_wallet: "E-Wallet" })[method] || "Metode belum dipilih";
+  }
+
+  function orderCard(order, isCashier) {
+    const items = Array.isArray(order.items) ? order.items : [];
+    const number = order.orderNumber || order.order_number;
+    const labels = { pending: "Pending", paid: "Berhasil", failed: "Gagal", confirmed: "Dikonfirmasi" };
+    return `<article class="order-card">
+      <div class="order-top"><strong>${escapeHtml(number)}</strong><span class="status-badge status-${escapeHtml(order.status)}">${labels[order.status] || escapeHtml(order.status)}</span></div>
+      ${isCashier ? `<p>Pelanggan: ${escapeHtml(order.customerName || "Pelanggan")}</p>` : ""}
+      <p>${escapeHtml(order.createdAt || "")}</p>
+      <div class="order-items">${items.map((item) => `<span>${escapeHtml(item.productName || item.code)} · ${escapeHtml(item.size || "")} × ${Number(item.quantity)}</span>`).join("")}</div>
+      <div class="order-bottom"><span>${escapeHtml(paymentLabel(order.paymentMethod))}</span><strong>${money.format(order.total)}</strong></div>
+      <div class="order-actions"><button class="button button-secondary button-small" data-receipt="${escapeHtml(number)}" type="button">Lihat struk</button>
+      ${order.status === "pending" && !isCashier ? `<button class="button button-secondary button-small" data-pay-order="${escapeHtml(number)}" type="button">Detail pembayaran</button>` : ""}
+      ${isCashier && order.status === "pending" ? `<button class="button button-primary button-small" data-cashier-payment="${escapeHtml(number)}" data-status="paid" type="button">Verifikasi berhasil</button><button class="button button-secondary button-small" data-cashier-payment="${escapeHtml(number)}" data-status="failed" type="button">Tandai gagal</button>` : ""}
+      ${isCashier && order.status === "paid" ? `<span class="verified-label">Pembayaran terverifikasi</span>` : ""}</div></article>`;
+  }
+
+  function renderOrders() {
+    const customerOrders = state.orders.filter((order) => !order.isCashierView);
+    byId("orderHistory").innerHTML = customerOrders.length ? customerOrders.map((order) => orderCard(order, false)).join("") : '<div class="empty-inline">Belum ada riwayat transaksi.</div>';
+    const cashierOrders = state.orders.filter((order) => order.isCashierView);
+    byId("cashierOrders").innerHTML = cashierOrders.length ? cashierOrders.map((order) => orderCard(order, true)).join("") : '<div class="empty-inline">Belum ada transaksi.</div>';
+  }
+
+  async function loadOrders() {
+    if (!state.user) return;
+    const result = await api("orders", "GET");
+    state.orders = result.orders || [];
+    renderOrders();
+  }
+
+  function addToCart(code) {
+    if (role() !== "customer") {
+      showToast("Keranjang tersedia untuk akun pelanggan.", true);
       return;
     }
-    state.cart = state.cart.filter(item => cartProduct(item.code));
-    store(STORAGE.cart, state.cart);
-    const list = $("#cartList");
-    const sum = $("#cartSum");
-    const totals = cartTotals();
-    $("#cartCount").textContent = totals.items || "";
-    if (!state.cart.length) {
-      list.innerHTML = '<div class="card"><div class="empty-state">Keranjang masih kosong. Pilih ban dari halaman konsultasi untuk memulai transaksi.</div></div>';
-      sum.innerHTML = `<h2 class="card-title">Ringkasan transaksi</h2><p class="hint">Pilih ban untuk melihat estimasi biaya.</p>`;
-      return;
-    }
-
-    list.innerHTML = `<div class="card"><h2 class="card-title">Ban yang dipilih</h2>${state.cart.map(item => {
-      const product = cartProduct(item.code);
-      return `<div class="cart-item"><div><h3>${escapeHTML(product.brand)} ${escapeHTML(product.name)}</h3><p>${escapeHTML(product.size)} · ${money(product.price)} per ban · Ongkos pasang ${money(state.installationFee)}</p></div><div class="quantity"><button type="button" data-qty="-1" data-code="${escapeHTML(item.code)}" aria-label="Kurangi jumlah">−</button><strong>${item.qty}</strong><button type="button" data-qty="1" data-code="${escapeHTML(item.code)}" aria-label="Tambah jumlah">+</button></div><button type="button" class="btn btn-danger btn-sm" data-cart-remove="${escapeHTML(item.code)}">Hapus</button></div>`;
-    }).join("")}</div>`;
-    sum.innerHTML = state.staticPreview
-      ? `<h2 class="card-title">Ringkasan transaksi</h2><div class="sum-line"><span>Jumlah ban</span><strong>${totals.items}</strong></div><div class="sum-line"><span>Subtotal ban</span><strong>${money(totals.products)}</strong></div><div class="sum-line"><span>Ongkos pemasangan</span><strong>${money(totals.installation)}</strong></div><div class="sum-line sum-total"><span>Total transaksi</span><strong>${money(totals.products + totals.installation)}</strong></div><p class="hint">Pratinjau saja: transaksi tidak disimpan karena backend belum tersedia di Vercel.</p><button type="button" class="btn btn-primary btn-block" data-checkout disabled>Konfirmasi transaksi (perlu backend)</button>`
-      : `<h2 class="card-title">Ringkasan transaksi</h2><div class="sum-line"><span>Jumlah ban</span><strong>${totals.items}</strong></div><div class="sum-line"><span>Subtotal ban</span><strong>${money(totals.products)}</strong></div><div class="sum-line"><span>Ongkos pemasangan</span><strong>${money(totals.installation)}</strong></div><div class="sum-line sum-total"><span>Total transaksi</span><strong>${money(totals.products + totals.installation)}</strong></div><p class="hint">Pembayaran tunai/QRIS diproses di outlet.</p><button type="button" class="btn btn-primary btn-block" data-checkout>Konfirmasi &amp; buat bukti transaksi</button>`;
-  }
-
-  function clearRecommendations(message) {
-    state.ranked = [];
-    renderEmptyResults(message);
-    $("#resultMeta").textContent = "Parameter berubah. Hitung ulang rekomendasi untuk melihat peringkat terbaru.";
-  }
-
-  function changeQuantity(code, change) {
-    const item = state.cart.find(line => line.code === code);
-    const product = cartProduct(code);
-    if (!item || !product) return;
-    const next = item.qty + change;
-    if (next < 1) state.cart = state.cart.filter(line => line.code !== code);
-    else if (next > product.stock) {
-      showToast("Jumlah melebihi stok yang tersedia.", true);
-      return;
-    } else item.qty = next;
-    store(STORAGE.cart, state.cart);
-    renderCart();
-  }
-
-  async function completeCheckout() {
-    if (state.staticPreview) {
-      showToast("Transaksi tidak dapat disimpan di mode pratinjau.", true);
-      return;
-    }
-    if (!state.cart.length) return;
-    const result = await apiRequest("orders", {
-      method: "POST",
-      body: {
-        customerName: $("#f-customer").value.trim(),
-        items: state.cart.map(item => ({ code: item.code, qty: item.qty }))
-      }
-    });
-    const order = result.order;
-    const receipt = `<div class="note-demo">Transaksi ${escapeHTML(order.number)} · ${new Date(order.createdAt).toLocaleString("id-ID")}</div><p>Pelanggan: <strong>${escapeHTML(order.customerName)}</strong></p><table class="tbl"><thead><tr><th>Produk</th><th>Qty</th><th>Jumlah</th></tr></thead><tbody>${order.items.map(item => `<tr><td>${escapeHTML(item.name)}<br>${escapeHTML(item.size)}</td><td>${item.qty}</td><td>${money(item.lineTotal)}</td></tr>`).join("")}</tbody></table><div class="sum-line"><span>Subtotal ban</span><strong>${money(order.subtotal)}</strong></div><div class="sum-line"><span>Ongkos pemasangan</span><strong>${money(order.installationTotal)}</strong></div><div class="sum-line sum-total"><span>Total transaksi</span><strong>${money(order.total)}</strong></div><p class="hint">Transaksi dan pengurangan stok telah tersimpan di database. Pembayaran diproses di outlet.</p>`;
-    state.cart = [];
-    store(STORAGE.cart, state.cart);
-    openModal("Bukti transaksi", receipt, [{ label: "Tutup", className: "btn btn-ghost", action: "close" }]);
-    showToast("Transaksi berhasil disimpan di database.");
-    try {
-      await refreshProducts();
-    } catch (error) {
-      showToast(`Transaksi tersimpan, tetapi pembaruan katalog gagal: ${error.message}`, true);
-    }
-  }
-
-  function openModal(title, body, buttons) {
-    $("#modalTitle").textContent = title;
-    $("#modalBody").innerHTML = body;
-    $("#modalFoot").innerHTML = buttons.map(button => `<button type="button" class="${button.className}" data-modal-action="${button.action}">${button.label}</button>`).join("");
-    $("#modal").hidden = false;
-    const firstField = $("#modalBody input");
-    if (firstField) firstField.focus();
-  }
-
-  function closeModal() {
-    $("#modal").hidden = true;
-    $("#modalBody").innerHTML = "";
-    $("#modalFoot").innerHTML = "";
-  }
-
-  function showProduct(code) {
-    const product = state.products.find(item => item.code === code);
+    const product = productByCode(code);
     if (!product) return;
-    openModal(`${product.brand} ${product.name}`, `
-      <p class="hint">${escapeHTML(product.code)} · ${escapeHTML(product.size)} · ${escapeHTML(product.type)}</p>
-      <div class="sum-line"><span>Harga</span><strong>${money(product.price)}</strong></div>
-      <div class="sum-line"><span>Stok</span><strong>${product.stock}</strong></div>
-      <div class="sum-line"><span>Daya tahan</span><strong>${product.durability}/5</strong></div>
-      <div class="sum-line"><span>Kenyamanan</span><strong>${product.comfort}/5</strong></div>
-      <div class="sum-line"><span>Cengkeram</span><strong>${product.grip}/5</strong></div>
-      <p class="note-demo">${state.staticPreview ? "Data contoh untuk pratinjau. Konfirmasi harga dan stok langsung ke outlet." : "Harga dan stok diambil dari database cabang. Konfirmasi kembali ketersediaan sebelum transaksi."}</p>`,
-      [{ label: "Tutup", className: "btn btn-ghost", action: "close" }, ...(product.stock > 0 && product.active ? [{ label: "Pilih ban", className: "btn btn-primary", action: `add:${product.code}` }] : [])]);
-  }
-
-  function productForm(product) {
-    const editing = Boolean(product);
-    const value = key => escapeHTML(product ? product[key] : "");
-    const options = (items, selected) => items.map(item => `<option ${String(item) === String(selected) ? "selected" : ""}>${escapeHTML(item)}</option>`).join("");
-    openModal(editing ? "Edit data ban" : "Tambah ban", `
-      <form id="productForm" class="modal-form">
-        <label class="field"><span>Kode produk</span><input name="code" required value="${value("code")}" ${editing ? "readonly" : ""}></label>
-        <label class="field"><span>Merek</span><input name="brand" required value="${value("brand")}"></label>
-        <label class="field"><span>Nama produk</span><input name="name" required value="${value("name")}"></label>
-        <label class="field"><span>Ukuran</span><input name="size" required placeholder="80/90-14" value="${value("size")}"></label>
-        <label class="field"><span>Tipe</span><select name="type">${options(["Tubeless", "Tube Type"], product ? product.type : "Tubeless")}</select></label>
-        <label class="field"><span>Harga (Rp)</span><input name="price" type="number" min="1" required value="${value("price")}"></label>
-        <label class="field"><span>Daya tahan (1–5)</span><input name="durability" type="number" min="1" max="5" required value="${value("durability") || 3}"></label>
-        <label class="field"><span>Kenyamanan (1–5)</span><input name="comfort" type="number" min="1" max="5" required value="${value("comfort") || 3}"></label>
-        <label class="field"><span>Cengkeram (1–5)</span><input name="grip" type="number" min="1" max="5" required value="${value("grip") || 3}"></label>
-        <label class="field"><span>Stok</span><input name="stock" type="number" min="0" required value="${value("stock") || 0}"></label>
-      </form>
-      <p class="hint">Nilai kriteria produk menggunakan skala contoh 1 sampai 5.</p>`,
-      [{ label: "Batal", className: "btn btn-ghost", action: "close" }, { label: "Simpan", className: "btn btn-primary", action: "save-product" }]);
-  }
-
-  async function saveProduct() {
-    const form = $("#productForm");
-    if (!form.reportValidity()) return;
-    const fields = new FormData(form);
-    const product = {
-      code: String(fields.get("code")).trim().toUpperCase(),
-      brand: String(fields.get("brand")).trim(),
-      name: String(fields.get("name")).trim(),
-      size: String(fields.get("size")).trim(),
-      type: String(fields.get("type")),
-      price: Number(fields.get("price")),
-      durability: Number(fields.get("durability")),
-      comfort: Number(fields.get("comfort")),
-      grip: Number(fields.get("grip")),
-      stock: Number(fields.get("stock")),
-      active: true
-    };
-    if (!product.code || !product.brand || !product.name || !product.size || product.price < 1 ||
-        ![product.durability, product.comfort, product.grip].every(value => Number.isInteger(value) && value >= 1 && value <= 5) ||
-        !Number.isInteger(product.stock) || product.stock < 0) {
-      showToast("Periksa kembali nilai produk yang dimasukkan.", true);
+    const maxQuantity = Math.min(20, product.stock);
+    if (maxQuantity < 1) {
+      showToast("Stok ban sedang habis.", true);
       return;
     }
-    const exists = state.products.some(item => item.code === product.code);
-    if (exists) {
-      await apiRequest("product", { method: "PATCH", query: { code: product.code }, body: product });
+    const line = state.cart.find((item) => item.code === code);
+    if (line) {
+      if (line.quantity >= maxQuantity) { showToast(`Stok tersedia hanya ${maxQuantity} ban.`, true); return; }
+      line.quantity += 1;
+    } else state.cart.push({ code, quantity: 1 });
+    renderCart();
+    showToast(`${product.brand} ${product.size} ditambahkan ke keranjang.`);
+  }
+
+  async function createOrder() {
+    if (role() !== "customer") { showToast("Checkout hanya tersedia untuk pelanggan.", true); return; }
+    if (!state.cart.length) return;
+    try {
+      const result = await api("orders", "POST", {
+        items: state.cart.map((item) => ({ code: item.code, quantity: item.quantity })),
+        customerName: byId("customerName").value.trim(),
+        paymentMethod: byId("paymentMethod").value,
+      });
+      state.cart = [];
+      renderCart();
+      await loadOrders();
+      openPaymentDialog(result.order);
+    } catch (error) { showToast(error.message, true); }
+  }
+
+  function openPaymentDialog(order) {
+    state.paymentOrder = order;
+    const number = order.orderNumber || order.order_number;
+    byId("dialogTitle").textContent = paymentLabel(order.paymentMethod || order.payment_method);
+    byId("dialogOrderSummary").textContent = `Pesanan ${number} · Total ${money.format(order.total)}`;
+    const method = order.paymentMethod || order.payment_method;
+    const box = byId("simulatedPaymentBox");
+    if (method === "qris") {
+      box.innerHTML = `<div class="qris-placeholder"><img src="qris-dana.png" alt="QRIS simulasi; jangan dipindai" loading="lazy"><span>SIMULASI<br>JANGAN SCAN</span></div><strong>QRIS simulasi</strong><p>Ilustrasi ini bukan kode pembayaran yang dapat digunakan.</p>`;
     } else {
-      await apiRequest("products", { method: "POST", body: product });
+      box.innerHTML = `<span class="payment-icon" aria-hidden="true">${method === "virtual_account" ? "▤" : "◉"}</span><strong>${escapeHtml(paymentLabel(method))} simulasi</strong><p>Tidak terhubung ke bank atau penyedia dompet digital.</p>`;
     }
-    closeModal();
-    await refreshProducts();
-    showToast(exists ? "Data ban berhasil diperbarui." : "Data ban berhasil ditambahkan.");
+    byId("paymentDialog").showModal();
   }
 
-  async function toggleProduct(code) {
-    const product = state.products.find(item => item.code === code);
-    if (!product || !state.session || state.session.role !== "admin") return;
-    await apiRequest("product", {
-      method: "PATCH",
-      query: { code },
-      body: { active: !product.active }
-    });
-    await refreshProducts();
-    showToast(`Produk ${product.active ? "dinonaktifkan" : "diaktifkan"}.`);
-  }
-
-  function catalogItemForm(category, item) {
-    const editing = Boolean(item);
-    const label = category === "oil" ? "oli" : "aki";
-    const value = key => escapeHTML(item ? item[key] : "");
-    openModal(editing ? `Edit data ${label}` : `Tambah ${label}`, `
-      <form id="catalogItemForm" class="modal-form">
-        <label class="field"><span>Kode produk</span><input name="code" maxlength="32" required value="${value("code")}" ${editing ? "readonly" : ""}></label>
-        <label class="field"><span>Merek</span><input name="brand" maxlength="80" required value="${value("brand")}"></label>
-        <label class="field"><span>Nama produk</span><input name="name" maxlength="120" required value="${value("name")}"></label>
-        <label class="field"><span>Spesifikasi</span><input name="specification" maxlength="160" required placeholder="${category === "oil" ? "SAE, volume, tipe" : "Volt, kapasitas, tipe"}" value="${value("specification")}"></label>
-        <label class="field"><span>Harga (Rp)</span><input name="price" type="number" min="1" required value="${value("price")}"></label>
-        <label class="field"><span>Stok</span><input name="stock" type="number" min="0" required value="${item ? item.stock : 0}"></label>
-      </form>`,
-      [{ label: "Batal", className: "btn btn-ghost", action: "close" }, { label: "Simpan", className: "btn btn-primary", action: "save-catalog-item" }]);
-    $("#catalogItemForm").dataset.category = category;
-  }
-
-  async function saveCatalogItem() {
-    const form = $("#catalogItemForm");
-    if (!form.reportValidity()) return;
-    const fields = new FormData(form);
-    const item = {
-      code: String(fields.get("code")).trim().toUpperCase(),
-      category: form.dataset.category,
-      brand: String(fields.get("brand")).trim(),
-      name: String(fields.get("name")).trim(),
-      specification: String(fields.get("specification")).trim(),
-      price: Number(fields.get("price")),
-      stock: Number(fields.get("stock"))
-    };
-    if (!item.code || !item.brand || !item.name || !item.specification ||
-        !Number.isInteger(item.price) || item.price < 1 ||
-        !Number.isInteger(item.stock) || item.stock < 0) {
-      showToast("Periksa kembali data produk.", true);
-      return;
-    }
-
-    const exists = state.catalogItems.some(existing => existing.code === item.code && existing.category === item.category);
-    if (exists) {
-      await apiRequest("catalog-item", { method: "PATCH", query: { code: item.code }, body: item });
-    } else {
-      await apiRequest("catalog-items", { method: "POST", body: item });
-    }
-    closeModal();
-    await refreshAdditionalCatalogs();
-    showToast(exists ? "Data produk berhasil diperbarui." : "Data produk berhasil ditambahkan.");
-  }
-
-  async function toggleCatalogItem(code) {
-    const item = state.catalogItems.find(existing => existing.code === code);
-    if (!item || !state.session || state.session.role !== "admin") return;
-    await apiRequest("catalog-item", {
-      method: "PATCH",
-      query: { code },
-      body: { active: !item.active }
-    });
-    await refreshAdditionalCatalogs();
-    showToast(`Produk ${item.active ? "dinonaktifkan" : "diaktifkan"}.`);
-  }
-
-  function serviceForm(service) {
-    const editing = Boolean(service);
-    const value = key => escapeHTML(service ? service[key] : "");
-    openModal(editing ? "Edit layanan servis" : "Tambah layanan servis", `
-      <form id="serviceForm" class="modal-form">
-        <label class="field"><span>Kode servis</span><input name="code" maxlength="32" required value="${value("code")}" ${editing ? "readonly" : ""}></label>
-        <label class="field"><span>Nama layanan</span><input name="name" maxlength="120" required value="${value("name")}"></label>
-        <label class="field full"><span>Deskripsi</span><textarea name="description" maxlength="500" required rows="3">${value("description")}</textarea></label>
-        <label class="field"><span>Tarif (Rp)</span><input name="price" type="number" min="0" required value="${service ? service.price : 0}"></label>
-        <label class="field"><span>Durasi (menit, opsional)</span><input name="durationMinutes" type="number" min="0" max="1440" value="${service ? service.durationMinutes : 0}"></label>
-      </form>`,
-      [{ label: "Batal", className: "btn btn-ghost", action: "close" }, { label: "Simpan", className: "btn btn-primary", action: "save-service" }]);
-  }
-
-  async function saveService() {
-    const form = $("#serviceForm");
-    if (!form.reportValidity()) return;
-    const fields = new FormData(form);
-    const service = {
-      code: String(fields.get("code")).trim().toUpperCase(),
-      name: String(fields.get("name")).trim(),
-      description: String(fields.get("description")).trim(),
-      price: Number(fields.get("price")),
-      durationMinutes: Number(fields.get("durationMinutes") || 0)
-    };
-    if (!service.code || !service.name || !service.description ||
-        !Number.isInteger(service.price) || service.price < 0 ||
-        !Number.isInteger(service.durationMinutes) || service.durationMinutes < 0 || service.durationMinutes > 1440) {
-      showToast("Periksa kembali data layanan servis.", true);
-      return;
-    }
-
-    const exists = state.services.some(existing => existing.code === service.code);
-    if (exists) {
-      await apiRequest("service", { method: "PATCH", query: { code: service.code }, body: service });
-    } else {
-      await apiRequest("services", { method: "POST", body: service });
-    }
-    closeModal();
-    await refreshAdditionalCatalogs();
-    showToast(exists ? "Layanan berhasil diperbarui." : "Layanan berhasil ditambahkan.");
-  }
-
-  async function toggleService(code) {
-    const service = state.services.find(existing => existing.code === code);
-    if (!service || !state.session || state.session.role !== "admin") return;
-    await apiRequest("service", {
-      method: "PATCH",
-      query: { code },
-      body: { active: !service.active }
-    });
-    await refreshAdditionalCatalogs();
-    showToast(`Layanan servis ${service.active ? "dinonaktifkan" : "diaktifkan"}.`);
-  }
-
-  async function login() {
-    const username = $("#loginUser").value.trim();
-    const password = $("#loginPass").value;
-    const result = await apiRequest("login", { method: "POST", body: { username, password } });
-    state.csrf = result.csrf;
-    $("#loginMsg").textContent = "";
-    setRole(result.user);
-    await refreshProducts();
-    showToast(`Berhasil masuk sebagai ${result.user.role === "admin" ? "admin" : "pengguna"}.`);
-    openTab("beranda");
-  }
-
-  async function registerAccount() {
-    const form = $("#registerForm");
-    if (!form.reportValidity()) return;
-    const password = $("#registerPass").value;
-    if (password !== $("#registerConfirm").value) {
-      $("#registerMsg").textContent = "Kata sandi dan konfirmasi tidak sama.";
-      return;
-    }
-
-    const result = await apiRequest("register", {
-      method: "POST",
-      body: {
-        name: $("#registerName").value.trim(),
-        username: $("#registerUser").value.trim(),
-        password
+  async function updatePayment(status, number) {
+    const orderNumber = number || (state.paymentOrder && (state.paymentOrder.orderNumber || state.paymentOrder.order_number));
+    if (!orderNumber) return;
+    try {
+      await api("payment", "POST", { orderNumber, status });
+      byId("paymentDialog").close();
+      state.paymentOrder = null;
+      await loadOrders();
+      showToast(status === "paid" ? "Status simulasi pembayaran berhasil diperbarui." : "Pembayaran ditandai gagal.", status === "failed");
+      if (status === "paid") {
+        const audio = new Audio("pembayaran-berhasil.mp3");
+        audio.play().catch(() => {});
       }
-    });
-    state.csrf = result.csrf;
-    $("#registerMsg").textContent = "";
-    setRole(result.user);
-    await refreshProducts();
-    showToast("Akun berhasil dibuat.");
-    openTab("beranda");
+    } catch (error) { showToast(error.message, true); }
+  }
+
+  function showReceipt(orderNumber) {
+    const order = state.orders.find((item) => (item.orderNumber || item.order_number) === orderNumber);
+    if (!order) { showToast("Data struk tidak tersedia.", true); return; }
+    const items = order.items || [];
+    byId("receiptContent").innerHTML = `<div class="receipt"><p class="eyebrow">MASTER BAN · BUKTI TRANSAKSI</p><h2 id="receiptTitle">Struk Pembayaran</h2><p>Nomor: <strong>${escapeHtml(orderNumber)}</strong></p><p>Tanggal: ${escapeHtml(order.createdAt || "-")}</p><p>Pelanggan: ${escapeHtml(order.customerName || "Pelanggan")}</p><hr>${items.map((item) => `<div class="receipt-line"><span>${escapeHtml(item.productName || item.code)}<small>${escapeHtml(item.size || "")} × ${Number(item.quantity)} @ ${money.format(item.unitPrice)}</small></span><strong>${money.format(item.lineTotal)}</strong></div>`).join("")}<hr><div class="receipt-line"><span>Metode</span><strong>${escapeHtml(paymentLabel(order.paymentMethod))}</strong></div><div class="receipt-line"><span>Status</span><strong>${escapeHtml(order.status.toUpperCase())} · SIMULASI</strong></div><div class="receipt-line receipt-total"><span>Total</span><strong>${money.format(order.total)}</strong></div><p class="form-note">Bukti transaksi simulasi, bukan bukti pembayaran nyata.</p></div>`;
+    byId("receiptDialog").showModal();
+  }
+
+  function renderAdminProducts() {
+    if (!byId("adminProductRows")) return;
+    const query = byId("adminProductSearch").value.trim().toLocaleLowerCase("id");
+    const list = products(true).filter((item) => `${item.code} ${item.brand} ${item.name} ${item.size}`.toLocaleLowerCase("id").includes(query));
+    byId("adminProductCount").textContent = `${products().length} produk aktif`;
+    byId("adminProductRows").innerHTML = list.map((item) => `<tr><td>${escapeHtml(item.code)}</td><td>${escapeHtml(item.brand)} ${escapeHtml(item.name)}</td><td>${escapeHtml(item.size)} / ${item.ring}</td><td>${escapeHtml(item.type)}</td><td>${money.format(item.price)}</td><td>${item.stock}</td><td><span class="status-badge ${item.active ? "status-paid" : "status-failed"}">${item.active ? "Aktif" : "Nonaktif"}</span></td><td><button class="table-action" data-edit-product="${escapeHtml(item.code)}" type="button">Ubah</button>${item.active ? `<button class="table-action danger" data-toggle-product="${escapeHtml(item.code)}" data-active="0" type="button">Nonaktifkan</button>` : `<button class="table-action" data-toggle-product="${escapeHtml(item.code)}" data-active="1" type="button">Aktifkan</button>`}</td></tr>`).join("") || '<tr><td colspan="8">Tidak ada produk.</td></tr>';
+  }
+
+  function renderStaff() {
+    byId("staffRows").innerHTML = state.staff.map((user) => `<tr><td>${escapeHtml(user.name)}</td><td>${escapeHtml(user.username)}</td><td>${escapeHtml(ROLE_LABELS[user.role] || user.role)}</td><td>${user.active ? "Aktif" : "Nonaktif"}</td></tr>`).join("") || '<tr><td colspan="4">Belum ada akun staf.</td></tr>';
+  }
+
+  async function loadStaff() {
+    if (role() !== "admin") return;
+    const result = await api("staff", "GET");
+    state.staff = result.users || [];
+    renderStaff();
+  }
+
+  async function loadConfiguration() {
+    const [config] = await Promise.all([api("criteria", "GET")]);
+    state.criteria = config.criteria || [];
+    state.weights = config.weights || DEFAULT_WEIGHTS;
+    renderCriteria();
+  }
+
+  async function loadProtectedData() {
+    const tasks = [loadConfiguration()];
+    if (role() === "customer" || role() === "cashier" || role() === "admin") tasks.push(loadOrders());
+    if (role() === "admin") tasks.push(loadStaff());
+    await Promise.all(tasks);
+  }
+
+  function fillProductForm(product) {
+    byId("productCode").value = product.code || "";
+    byId("productBrand").value = product.brand || "";
+    byId("productName").value = product.name || "";
+    byId("productSize").value = product.size || "";
+    byId("productType").value = product.type || "Tubeless";
+    byId("productPrice").value = product.price || "";
+    byId("productStock").value = Number.isInteger(Number(product.stock)) ? Number(product.stock) : 0;
+    byId("productFormTitle").textContent = product.code ? `Ubah ban ${product.code}` : "Tambah ban";
+    byId("cancelProductEdit").hidden = !product.code;
+  }
+
+  async function saveProduct(event) {
+    event.preventDefault();
+    const code = byId("productCode").value;
+    const payload = {
+      action: code ? "update" : "create",
+      product: {
+        code,
+        brand: byId("productBrand").value.trim(),
+        name: byId("productName").value.trim(),
+        size: byId("productSize").value.trim(),
+        type: byId("productType").value,
+        price: Number(byId("productPrice").value),
+        stock: Number(byId("productStock").value),
+      },
+    };
+    try {
+      const result = await api("products", "POST", payload);
+      state.products = result.products || (await api("products", "GET")).products;
+      fillProductForm({});
+      byId("productForm").reset();
+      renderCatalog();
+      showToast("Data ban berhasil disimpan.");
+    } catch (error) { byId("productFormMessage").textContent = error.message; }
+  }
+
+  async function submitCriterion(event) {
+    event.preventDefault();
+    const message = byId("criterionMessage");
+    try {
+      const result = await api("criteria", "POST", {
+        action: "addCriterion",
+        criterion: { code: byId("criterionCode").value.trim(), name: byId("criterionName").value.trim(), attribute: byId("criterionAttribute").value },
+      });
+      state.criteria = result.criteria;
+      renderCriteria();
+      byId("criterionForm").reset();
+      message.textContent = "Kriteria berhasil ditambahkan.";
+    } catch (error) { message.textContent = error.message; }
+  }
+
+  async function submitSubcriterion(event) {
+    event.preventDefault();
+    const message = byId("subcriterionMessage");
+    const id = byId("subcriterionId").value;
+    try {
+      const result = await api("criteria", "POST", {
+        action: id ? "updateSubcriterion" : "addSubcriterion",
+        subcriterion: {
+          id: id ? Number(id) : undefined,
+          criterionCode: byId("subcriterionParent").value,
+          name: byId("subcriterionName").value.trim(),
+          rangeDescription: byId("subcriterionRange").value.trim(),
+          rating: Number(byId("subcriterionRating").value),
+        },
+      });
+      state.criteria = result.criteria;
+      renderCriteria();
+      resetSubcriterionForm();
+      message.textContent = id ? "Sub-kriteria berhasil diperbarui." : "Sub-kriteria berhasil ditambahkan.";
+    } catch (error) { message.textContent = error.message; }
+  }
+
+  function resetSubcriterionForm() {
+    byId("subcriterionForm").reset();
+    byId("subcriterionId").value = "";
+    byId("subcriterionFormTitle").textContent = "Tambah sub-kriteria";
+    byId("saveSubcriterion").textContent = "Tambah sub-kriteria";
+    byId("cancelSubcriterionEdit").hidden = true;
+  }
+
+  function editSubcriterion(id) {
+    const subcriterion = state.criteria.flatMap((criterion) =>
+      (criterion.subcriteria || []).map((sub) => ({ ...sub, criterionCode: criterion.code }))
+    ).find((sub) => Number(sub.id) === Number(id));
+    if (!subcriterion) return;
+    byId("subcriterionId").value = String(subcriterion.id);
+    byId("subcriterionParent").value = subcriterion.criterionCode;
+    byId("subcriterionName").value = subcriterion.name;
+    byId("subcriterionRange").value = subcriterion.rangeDescription;
+    byId("subcriterionRating").value = String(subcriterion.rating);
+    byId("subcriterionFormTitle").textContent = "Edit sub-kriteria";
+    byId("saveSubcriterion").textContent = "Simpan perubahan";
+    byId("cancelSubcriterionEdit").hidden = false;
+    byId("subcriterionMessage").textContent = "";
+  }
+
+  async function deleteCriterion(id, isSubcriterion) {
+    if (!window.confirm("Hapus konfigurasi ini?")) return;
+    try {
+      const result = await api("criteria", "POST", { action: isSubcriterion ? "deleteSubcriterion" : "deleteCriterion", id });
+      state.criteria = result.criteria;
+      renderCriteria();
+      showToast("Konfigurasi dihapus.");
+    } catch (error) { showToast(error.message, true); }
+  }
+
+  async function registerLogin(route, payload, messageId) {
+    const message = byId(messageId);
+    message.textContent = "";
+    try {
+      const result = await api(route, "POST", payload);
+      const catalog = await api("products", "GET");
+      state.products = catalog.products || [];
+      state.user = result.user;
+      byId(route === "login" ? "loginForm" : "registerForm").reset();
+      loadCartForUser();
+      setAuthView(true);
+      updateUser();
+      await loadProtectedData();
+      renderCatalog();
+      populateSizeOptions();
+      renderCart();
+      notice("", false);
+      window.location.replace(appUrl());
+    } catch (error) { message.textContent = error.message; }
   }
 
   async function logout() {
-    const result = await apiRequest("logout", { method: "POST", body: {} });
-    state.csrf = result.csrf;
-    setRole(null);
-    await refreshProducts();
-    showToast("Anda sudah keluar.");
-    openTab("beranda");
+    try {
+      const result = await api("logout", "POST", {});
+      state.user = null;
+      state.csrf = result.csrf || "";
+      state.orders = [];
+      state.cart = [];
+      setAuthView(false);
+      notice("", false);
+      window.location.replace(authUrl("login"));
+    } catch (error) { showToast(error.message, true); }
   }
 
-  document.addEventListener("click", event => {
-    const target = event.target.closest("button");
-    if (!target) {
-      if (event.target.classList.contains("modal-backdrop")) closeModal();
-      return;
-    }
-    if (target.id === "menuBtn") {
-      const panel = $("#menuPanel");
-      panel.hidden = !panel.hidden;
-      target.setAttribute("aria-expanded", String(!panel.hidden));
-      return;
-    }
-    if (target.dataset.tab) { openTab(target.dataset.tab); return; }
-    if (target.id === "showRegister") {
-      $("#loginCard").hidden = true;
-      $("#registerCard").hidden = false;
-      $("#registerName").focus();
-      return;
-    }
-    if (target.id === "backToLogin") {
-      $("#registerCard").hidden = true;
-      $("#loginCard").hidden = false;
-      $("#loginUser").focus();
-      return;
-    }
-    if (target.matches("[data-logout]")) { logout().catch(error => showToast(error.message, true)); return; }
-    if (target.id === "loginBtn") { login().catch(error => { $("#loginMsg").textContent = error.message; }); return; }
-    if (target.id === "registerBtn") { registerAccount().catch(error => { $("#registerMsg").textContent = error.message; }); return; }
-    if (target.id === "btnCalc") { calculateRecommendations(); if (state.view === "saw") renderSaw(); return; }
-    if (target.hasAttribute("data-profile-reset")) {
-      state.weights = { ...profiles[$('input[name="profile"]:checked').value] };
-      store(STORAGE.weights, state.weights);
-      renderWeights();
-      if (state.ranked.length) calculateRecommendations();
-      return;
-    }
-    if (target.hasAttribute("data-new")) { productForm(null); return; }
-    if (target.dataset.catalogNew) { catalogItemForm(target.dataset.catalogNew, null); return; }
-    if (target.hasAttribute("data-service-new")) { serviceForm(null); return; }
-    if (target.dataset.page) { state.catalogPage = Number(target.dataset.page); renderCatalog(); return; }
-    if (target.dataset.productPage) { state.productCatalogPage = Number(target.dataset.productPage); renderPublicProductCatalog(); return; }
-    if (target.dataset.productView) { showProduct(target.dataset.productView); return; }
-    if (target.dataset.cartAdd) { addToCart(target.dataset.cartAdd); return; }
-    if (target.dataset.productEdit) {
-      const product = state.products.find(item => item.code === target.dataset.productEdit);
-      if (product && state.session && state.session.role === "admin") productForm(product);
-      return;
-    }
-    if (target.dataset.productToggle) {
-      toggleProduct(target.dataset.productToggle).catch(error => showToast(error.message, true));
-      return;
-    }
-    if (target.dataset.catalogEdit) {
-      const item = state.catalogItems.find(existing => existing.code === target.dataset.catalogEdit);
-      if (item && state.session && state.session.role === "admin") catalogItemForm(item.category, item);
-      return;
-    }
-    if (target.dataset.catalogToggle) {
-      toggleCatalogItem(target.dataset.catalogToggle).catch(error => showToast(error.message, true));
-      return;
-    }
-    if (target.dataset.serviceEdit) {
-      const service = state.services.find(existing => existing.code === target.dataset.serviceEdit);
-      if (service && state.session && state.session.role === "admin") serviceForm(service);
-      return;
-    }
-    if (target.dataset.serviceToggle) {
-      toggleService(target.dataset.serviceToggle).catch(error => showToast(error.message, true));
-      return;
-    }
-    if (target.dataset.outlet) {
-      state.selectedOutlet = Number(target.dataset.outlet);
-      renderOutlets();
-      return;
-    }
-    if (target.dataset.qty) { changeQuantity(target.dataset.code, Number(target.dataset.qty)); return; }
-    if (target.dataset.cartRemove) {
-      state.cart = state.cart.filter(item => item.code !== target.dataset.cartRemove);
-      store(STORAGE.cart, state.cart);
+  function attachEvents() {
+    ["catalogSearch", "catalogRing", "catalogType", "catalogSort"].forEach((id) => byId(id).addEventListener(id === "catalogSearch" ? "input" : "change", () => { state.page = 1; renderCatalog(); }));
+    byId("catalogGrid").addEventListener("click", (event) => {
+      const add = event.target.closest("[data-add-code]");
+      if (add) addToCart(add.dataset.addCode);
+    });
+    byId("catalogPagination").addEventListener("click", (event) => {
+      const button = event.target.closest("[data-page]");
+      if (!button || button.disabled) return;
+      state.page = Number(button.dataset.page);
+      renderCatalog();
+    });
+    document.querySelectorAll("[data-ring-shortcut]").forEach((link) => link.addEventListener("click", () => {
+      byId("catalogRing").value = link.dataset.ringShortcut;
+      state.page = 1;
+      renderCatalog();
+    }));
+    byId("recommendRing").addEventListener("change", populateSizeOptions);
+    byId("recommendationForm").addEventListener("submit", calculateRecommendations);
+    byId("weightForm").addEventListener("input", () => {
+      const total = [...document.querySelectorAll(".criterion-weight")].reduce((sum, input) => sum + Number(input.value || 0), 0);
+      byId("weightTotal").textContent = total.toFixed(4);
+      byId("weightTotal").classList.toggle("is-invalid", Math.abs(total - 1) > 0.0001);
+    });
+    byId("weightForm").addEventListener("submit", saveWeights);
+    byId("showAllResults").addEventListener("click", () => { state.showAllRanked = !state.showAllRanked; renderRanking(); });
+    byId("rankingList").addEventListener("click", (event) => {
+      const button = event.target.closest("[data-add-code]");
+      if (button) addToCart(button.dataset.addCode);
+    });
+    byId("cartItems").addEventListener("click", (event) => {
+      const remove = event.target.closest("[data-cart-remove]");
+      const change = event.target.closest("[data-cart-change]");
+      if (remove) state.cart = state.cart.filter((item) => item.code !== remove.dataset.cartRemove);
+      if (change) {
+        const item = state.cart.find((line) => line.code === change.dataset.code);
+        const product = productByCode(change.dataset.code);
+        const maxQuantity = product ? Math.min(20, product.stock) : 0;
+        if (item && Number(change.dataset.cartChange) > 0 && item.quantity >= maxQuantity) {
+          showToast(`Stok tersedia hanya ${maxQuantity} ban.`, true);
+        } else if (item) {
+          item.quantity = Math.max(0, Math.min(maxQuantity, item.quantity + Number(change.dataset.cartChange)));
+        }
+        state.cart = state.cart.filter((line) => line.quantity > 0);
+      }
       renderCart();
-      showToast("Ban dihapus dari transaksi.");
-      return;
-    }
-    if (target.hasAttribute("data-checkout")) { completeCheckout().catch(error => showToast(error.message, true)); return; }
-    if (target.hasAttribute("data-close")) { closeModal(); return; }
-    if (target.dataset.modalAction === "close") { closeModal(); return; }
-    if (target.dataset.modalAction === "save-product") { saveProduct().catch(error => showToast(error.message, true)); return; }
-    if (target.dataset.modalAction === "save-catalog-item") { saveCatalogItem().catch(error => showToast(error.message, true)); return; }
-    if (target.dataset.modalAction === "save-service") { saveService().catch(error => showToast(error.message, true)); return; }
-    if (target.dataset.modalAction && target.dataset.modalAction.startsWith("add:")) {
-      const code = target.dataset.modalAction.slice(4);
-      closeModal();
-      addToCart(code);
-    }
-  });
+    });
+    byId("checkoutButton").addEventListener("click", createOrder);
+    byId("orderHistory").addEventListener("click", (event) => {
+      const receipt = event.target.closest("[data-receipt]");
+      const pay = event.target.closest("[data-pay-order]");
+      if (receipt) showReceipt(receipt.dataset.receipt);
+      if (pay) {
+        const order = state.orders.find((item) => (item.orderNumber || item.order_number) === pay.dataset.payOrder);
+        if (order) openPaymentDialog(order);
+      }
+    });
+    byId("cashierOrders").addEventListener("click", (event) => {
+      const receipt = event.target.closest("[data-receipt]");
+      const payment = event.target.closest("[data-cashier-payment]");
+      if (receipt) showReceipt(receipt.dataset.receipt);
+      if (payment) updatePayment(payment.dataset.status, payment.dataset.cashierPayment);
+    });
+    byId("loginForm").addEventListener("submit", (event) => { event.preventDefault(); registerLogin("login", { username: byId("loginEmail").value.trim(), password: byId("loginPassword").value }, "loginMessage"); });
+    byId("registerForm").addEventListener("submit", (event) => { event.preventDefault(); registerLogin("register", { name: byId("registerName").value.trim(), email: byId("registerEmail").value.trim(), password: byId("registerPassword").value }, "registerMessage"); });
+    ["logoutButton", "headerLogout", "accountLogout"].forEach((id) => byId(id).addEventListener("click", logout));
+    document.querySelectorAll("[data-password-toggle]").forEach((button) => button.addEventListener("click", () => {
+      const input = byId(button.dataset.passwordToggle);
+      const visible = input.type === "password";
+      input.type = visible ? "text" : "password";
+      button.setAttribute("aria-label", visible ? "Sembunyikan password" : "Tampilkan password");
+      button.title = visible ? "Sembunyikan password" : "Tampilkan password";
+    }));
+    byId("menuToggle").addEventListener("click", () => {
+      const expanded = byId("menuToggle").getAttribute("aria-expanded") === "true";
+      byId("menuToggle").setAttribute("aria-expanded", String(!expanded));
+      byId("appSidebar").classList.toggle("is-open", !expanded);
+    });
+    byId("sidebarNav").addEventListener("click", (event) => {
+      if (event.target.closest("a")) byId("appSidebar").classList.remove("is-open");
+    });
+    window.addEventListener("hashchange", routeForRole);
+    byId("adminProductSearch").addEventListener("input", renderAdminProducts);
+    byId("productForm").addEventListener("submit", saveProduct);
+    byId("cancelProductEdit").addEventListener("click", () => { byId("productForm").reset(); fillProductForm({}); });
+    byId("adminProductRows").addEventListener("click", async (event) => {
+      const edit = event.target.closest("[data-edit-product]");
+      const toggle = event.target.closest("[data-toggle-product]");
+      if (edit) fillProductForm(productByCode(edit.dataset.editProduct) || products(true).find((item) => item.code === edit.dataset.editProduct));
+      if (toggle) {
+        try {
+          const result = await api("products", "POST", { action: "setActive", code: toggle.dataset.toggleProduct, active: toggle.dataset.active === "1" });
+          state.products = result.products;
+          renderCatalog();
+          showToast("Status produk diperbarui.");
+        } catch (error) { showToast(error.message, true); }
+      }
+    });
+    byId("criterionForm").addEventListener("submit", submitCriterion);
+    byId("subcriterionForm").addEventListener("submit", submitSubcriterion);
+    byId("criteriaRows").addEventListener("change", (event) => {
+      const input = event.target.closest(".criterion-attribute");
+      if (input) {
+        const item = state.criteria.find((criterion) => (criterion.criterionKey || criterion.code) === input.dataset.key);
+        if (item) item.attribute = input.value;
+      }
+    });
+    byId("criteriaRows").addEventListener("input", (event) => {
+      const input = event.target.closest(".criterion-weight");
+      if (input) state.criteria.forEach((item) => {
+        if ((item.criterionKey || item.code) === input.dataset.key) item.weight = Number(input.value);
+      });
+    });
+    byId("subcriteriaRows").addEventListener("click", (event) => {
+      const edit = event.target.closest("[data-edit-subcriterion]");
+      const button = event.target.closest("[data-delete-subcriterion]");
+      if (edit) editSubcriterion(edit.dataset.editSubcriterion);
+      if (button) deleteCriterion(button.dataset.deleteSubcriterion, true);
+    });
+    byId("cancelSubcriterionEdit").addEventListener("click", resetSubcriterionForm);
+    byId("customCriteriaRows").addEventListener("click", (event) => {
+      const button = event.target.closest("[data-delete-criterion]");
+      if (button) deleteCriterion(button.dataset.deleteCriterion, false);
+    });
+    byId("staffForm").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      try {
+        await api("staff", "POST", {
+          username: byId("staffUsername").value.trim(),
+          name: byId("staffName").value.trim(),
+          password: byId("staffPassword").value,
+          role: byId("staffRole").value,
+        });
+        byId("staffForm").reset();
+        byId("staffMessage").textContent = "Akun staf berhasil dibuat.";
+        await loadStaff();
+      } catch (error) { byId("staffMessage").textContent = error.message; }
+    });
+    byId("refreshOrdersButton").addEventListener("click", () => loadOrders().catch((error) => showToast(error.message, true)));
+    byId("printReceiptButton").addEventListener("click", () => window.print());
+    byId("closeReceiptButton").addEventListener("click", () => byId("receiptDialog").close());
+  }
 
-  document.addEventListener("input", event => {
-    if (event.target.id === "catSearch") { state.catalogPage = 1; renderCatalog(); return; }
-    if (event.target.id === "tyreSearch") { state.productCatalogPage = 1; renderPublicProductCatalog(); return; }
-    if (event.target.dataset.weight) {
-      state.weights[event.target.dataset.weight] = Number(event.target.value);
-      state.weights = normalizeWeights(state.weights);
-      store(STORAGE.weights, state.weights);
-      renderWeights();
-      if (state.ranked.length) calculateRecommendations();
-      if (state.view === "saw") renderSaw();
+  async function initialize() {
+    byId("currentYear").textContent = String(new Date().getFullYear());
+    attachEvents();
+    renderCart();
+    try {
+      const session = await api("me", "GET");
+      state.user = session.user || null;
+      if (!state.user) {
+        setAuthView(false);
+        updateAuthPage();
+        return;
+      }
+      loadCartForUser();
+      setAuthView(true);
+      const [catalog] = await Promise.all([api("products", "GET")]);
+      state.products = catalog.products || [];
+      await loadProtectedData();
+      updateUser();
+      renderCatalog();
+      populateSizeOptions();
+      renderCart();
+      routeForRole();
+      notice("", false);
+      const lastSegment = window.location.pathname.replace(/\/+$/, "").split("/").pop();
+      if (lastSegment === "login" || lastSegment === "register") {
+        window.location.replace(appUrl());
+      }
+    } catch (error) {
+      state.user = null;
+      setAuthView(false);
+      byId("authNotice").hidden = false;
+      byId("authNotice").textContent = error.message;
+      byId("authNotice").classList.add("notice-error");
     }
-  });
+  }
 
-  ["cat-brand", "cat-size", "cat-type", "cat-status"].forEach(id => {
-    $(`#${id}`).addEventListener("change", () => { state.catalogPage = 1; renderCatalog(); });
-  });
-  ["tyreBrand", "tyreSize", "tyreType"].forEach(id => {
-    $(`#${id}`).addEventListener("change", () => { state.productCatalogPage = 1; renderPublicProductCatalog(); });
-  });
-  $("#f-size").addEventListener("change", () => { clearRecommendations("Ukuran ban berubah. Hitung ulang rekomendasi untuk membandingkan produk yang sesuai."); if (state.view === "saw") renderSaw(); });
-  $("#f-budget").addEventListener("change", () => { clearRecommendations("Anggaran berubah. Hitung ulang rekomendasi untuk melihat pilihan terbaru."); if (state.view === "saw") renderSaw(); });
-  $$('input[name="type"], input[name="profile"]').forEach(input => input.addEventListener("change", () => {
-    if (input.name === "profile") {
-      state.weights = { ...profiles[input.value] };
-      store(STORAGE.weights, state.weights);
-      renderWeights();
-    }
-    clearRecommendations(input.name === "type" ? "Tipe ban berubah. Hitung ulang rekomendasi untuk melihat pilihan terbaru." : "Profil berkendara berubah. Hitung ulang rekomendasi dengan bobot yang baru.");
-    if (state.view === "saw") renderSaw();
-  }));
-  $("#loginPass").addEventListener("keydown", event => { if (event.key === "Enter") login().catch(error => { $("#loginMsg").textContent = error.message; }); });
-  $("#loginUser").addEventListener("keydown", event => { if (event.key === "Enter") $("#loginPass").focus(); });
-  $("#modal").addEventListener("keydown", event => { if (event.key === "Escape") closeModal(); });
-
-  populateConsultOptions();
-  renderPublicProductCatalog();
-  renderCatalog();
-  renderWeights();
-  openTab("beranda");
-  initializeBackend();
+  initialize();
 })();

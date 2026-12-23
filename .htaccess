@@ -1,0 +1,4 @@
+Options -Indexes
+
+RewriteEngine On
+RewriteRule ^(login|register)/?$ kode_program.html [L,QSA]

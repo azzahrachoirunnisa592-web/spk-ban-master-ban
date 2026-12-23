@@ -4,6 +4,30 @@
   "outputDirectory": "public",
   "rewrites": [
     {
+      "source": "/login",
+      "destination": "/kode_program.html"
+    },
+    {
+      "source": "/register",
+      "destination": "/kode_program.html"
+    },
+    {
+      "source": "/api/controllers/products.php",
+      "destination": "/api/proxy?controller=products"
+    },
+    {
+      "source": "/api/controllers/saw_weights.php",
+      "destination": "/api/proxy?controller=saw_weights"
+    },
+    {
+      "source": "/api/controllers/checkout.php",
+      "destination": "/api/proxy?controller=checkout"
+    },
+    {
+      "source": "/api/controllers/payments.php",
+      "destination": "/api/proxy?controller=payments"
+    },
+    {
       "source": "/api/index.php",
       "destination": "/api/proxy"
     }

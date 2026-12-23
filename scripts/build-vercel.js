@@ -30,21 +30,12 @@ function copyFile(source, destination = path.basename(source)) {
 copyFile("app.css");
 copyFile("app.js");
 copyFile("data.js");
-fs.cpSync(path.join(projectRoot, "assets"), path.join(outputDirectory, "assets"), { recursive: true });
+copyFile("saw.js");
+copyFile("qris-dana.png");
+copyFile("pembayaran-berhasil.mp3");
 
 const html = fs.readFileSync(path.join(projectRoot, "kode_program.html"), "utf8");
-const dataScript = '<script src="data.js"></script>';
-if (!html.includes(dataScript)) {
-  throw new Error("Could not find the data.js script tag in kode_program.html.");
-}
-
-const staticHtml = backendApiUrl
-  ? html
-  : html.replace(
-    dataScript,
-    '<script>window.MASTER_BAN_STATIC_MODE = true;</script>\n  ' + dataScript
-  );
-fs.writeFileSync(path.join(outputDirectory, "kode_program.html"), staticHtml);
+fs.writeFileSync(path.join(outputDirectory, "kode_program.html"), html);
 
 if (outputDirectory !== publicDirectory) {
   copyFile("public/index.html", "index.html");
