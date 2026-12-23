@@ -9,8 +9,11 @@ if (PHP_SAPI !== 'cli') {
 require __DIR__ . '/database.php';
 
 $db = database();
-$existingAdmin = (int)$db->query("SELECT COUNT(*) AS total FROM users WHERE role = 'admin' AND is_active = 1")
-    ->fetch_assoc()['total'];
+$existingAdmin = (int)execute_statement(
+    $db,
+    "SELECT COUNT(*) AS total FROM users WHERE role = ? AND is_active = ?",
+    ['admin', 1]
+)->fetchColumn();
 if ($existingAdmin > 0) {
     fwrite(STDERR, "Admin aktif sudah ada. Skrip ini hanya membuat admin pertama.\n");
     exit(1);
@@ -47,11 +50,10 @@ $role = 'admin';
 $statement = $db->prepare(
     'INSERT INTO users (username, display_name, password_hash, role) VALUES (?, ?, ?, ?)'
 );
-$statement->bind_param('ssss', $username, $displayName, $passwordHash, $role);
 try {
-    $statement->execute();
-} catch (mysqli_sql_exception $error) {
-    if ($error->getCode() === 1062) {
+    $statement->execute([$username, $displayName, $passwordHash, $role]);
+} catch (PDOException $error) {
+    if (is_duplicate_key($error)) {
         fwrite(STDERR, "Username sudah digunakan. Pilih username lain.\n");
         exit(1);
     }

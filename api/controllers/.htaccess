@@ -1,0 +1,5 @@
+Options -Indexes
+
+<Files "common.php">
+    Require all denied
+</Files>

@@ -66,6 +66,41 @@ test("proxy forwards API query, body, CSRF, session, and response cookie", async
   assert.match(response.headers["set-cookie"].join(";"), /MASTER_BAN_SESSION=session/);
 });
 
+test("proxy forwards allowlisted controller routes and their query filters", async t => {
+  const previousUrl = process.env.MASTER_BAN_PHP_API_URL;
+  const previousFetch = global.fetch;
+  t.after(() => {
+    if (previousUrl === undefined) delete process.env.MASTER_BAN_PHP_API_URL;
+    else process.env.MASTER_BAN_PHP_API_URL = previousUrl;
+    global.fetch = previousFetch;
+  });
+
+  process.env.MASTER_BAN_PHP_API_URL = "https://api.example.test/api/index.php";
+  let forwarded;
+  global.fetch = async url => {
+    forwarded = String(url);
+    return new Response('{"products":[]}', { status: 200 });
+  };
+
+  const response = mockResponse();
+  await proxy({
+    method: "GET",
+    url: "/api/proxy?controller=products&ring=12",
+    headers: { accept: "application/json" }
+  }, response);
+
+  assert.equal(forwarded, "https://api.example.test/api/controllers/products.php?ring=12");
+  assert.equal(response.statusCode, 200);
+
+  const invalidResponse = mockResponse();
+  await proxy({
+    method: "GET",
+    url: "/api/proxy?controller=database",
+    headers: { accept: "application/json" }
+  }, invalidResponse);
+  assert.equal(invalidResponse.statusCode, 404);
+});
+
 test("proxy reports missing backend configuration", async t => {
   const previousUrl = process.env.MASTER_BAN_PHP_API_URL;
   t.after(() => {
