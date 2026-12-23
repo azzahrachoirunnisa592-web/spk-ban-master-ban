@@ -1,47 +1,60 @@
 # Menjalankan Master Ban dengan XAMPP
 
-## 1. Salin berkas aplikasi ke `htdocs`
+## 1. Salin berkas aplikasi
 
-Jangan salin seluruh folder proyek karena berisi dokumen penelitian. Salin hanya:
+Salin berkas berikut ke folder aplikasi di `htdocs`:
 
-- `kode_program.html`
-- `app.css`
-- `app.js`
-- `data.js`
-- `index.php`
-- folder `api`
+- `kode_program.html`, `app.css`, `app.js`, `saw.js`, dan `data.js`
+- `index.php` dan `.htaccess`
+- `qris-dana.png` dan `pembayaran-berhasil.mp3`
+- folder `api` beserta seluruh isinya
 
-Pada instalasi XAMPP yang terdeteksi di komputer ini, letakkan semuanya di `C:\xamp_backup\htdocs\master_ban_app\`. Jika lokasi XAMPP Anda berbeda, sesuaikan foldernya.
-Salin isi folder `api` termasuk `.htaccess`. Jangan letakkan `database.sql` di dalam `htdocs`.
+Jangan salin dokumen penelitian atau berkas database SQL ke `htdocs`. Aplikasi memerlukan API PHP dan MySQL yang aktif; build frontend statis tanpa backend tidak menyediakan akun maupun penyimpanan pesanan.
 
-## 2. Buat database
+## 2. Buat atau perbarui database
 
-Di phpMyAdmin (`http://localhost/phpmyadmin`), impor file `database.sql`. File ini membuat database `Masterban_metro`, tabel produk, akun, transaksi, dan mengisi katalog contoh. Impor hanya ditujukan untuk database baru tersebut.
+### Database baru
 
-Jika database `Masterban_metro` sudah digunakan, jangan impor ulang file utama. Jalankan `database_catalogs_migration.sql` satu kali melalui phpMyAdmin untuk menambahkan tabel katalog oli, aki, dan servis tanpa menghapus data lama. Ketiga katalog baru dimulai kosong, tanpa produk contoh.
+Di phpMyAdmin (`http://localhost/phpmyadmin`), impor berurutan:
 
-Jika database tersebut dibuat dengan skema lama, ekspor/cadangkan database terlebih dahulu, lalu jalankan `database_primary_keys_migration.sql` satu kali melalui phpMyAdmin sebelum memperbarui berkas aplikasi. Migrasi ini mengganti nama PK/FK menjadi `id_<nama_tabel>` tanpa mengubah nilai data. Jangan jalankan migrasi ini pada database yang sudah memakai nama kolom baru atau jalankan lebih dari sekali.
+1. `database.sql` untuk membuat skema Master Ban.
+2. `database_product_seed.sql` untuk mengisi 147 ban dari daftar harga.
 
-## 3. Atur koneksi
+Katalog terdiri atas Ring 12 (17 produk), Ring 13 (27), Ring 14 (75), dan Ring 17 (28). Import seed aman diulang untuk menyelaraskan data dengan daftar harga.
 
-Koneksi default pada `api/config.php` memakai host `127.0.0.1`, port `3306`, database `Masterban_metro`, user `root`, dan password kosong (sesuai XAMPP yang terdeteksi). Jika instalasi Anda memakai nilai lain, ubah environment variable `MASTER_BAN_DB_HOST`, `MASTER_BAN_DB_PORT`, `MASTER_BAN_DB_NAME`, `MASTER_BAN_DB_USER`, dan `MASTER_BAN_DB_PASS`, atau sesuaikan konfigurasi lokal. Jangan unggah kata sandi database ke repositori.
+### Database lama
 
-## 4. Buat admin pertama
+Cadangkan database terlebih dahulu. Jika skema lama masih menggunakan nama primary key terdahulu, jalankan `database_primary_keys_migration.sql` satu kali. Setelah skema memakai nama PK/FK `id_*`, jalankan:
 
-Buka Command Prompt, lalu jalankan:
+1. `database_saw_payment_migration.sql` satu kali untuk memperpanjang username dan menambahkan status/metode pembayaran serta bobot SAW.
+2. `database_roles_criteria_migration.sql` satu kali untuk role pelanggan/teknisi/kasir dan tabel kriteria/sub-kriteria.
+3. `database_product_seed.sql` untuk mengimpor daftar 147 ban.
+4. `database_stock_payment_migration.sql` satu kali untuk membuat catatan pembayaran dan mengisi catatan bagi pesanan lama.
+
+Jangan jalankan ulang migrasi struktur. Tabel/katalog lama selain ban tidak dihapus dari database; API baru tidak mengekspos atau memakai katalog oli, aki, dan servis. Ini mencegah penghapusan data lama tanpa persetujuan.
+
+## 3. Atur koneksi dan buat admin
+
+Konfigurasi default `api/config.php` memakai host `127.0.0.1`, port `3306`, database `Masterban_metro`, user `root`, dan password kosong. Pastikan PHP mengaktifkan ekstensi `pdo_mysql`. Sesuaikan environment variable `MASTER_BAN_DB_HOST`, `MASTER_BAN_DB_PORT`, `MASTER_BAN_DB_NAME`, `MASTER_BAN_DB_USER`, dan `MASTER_BAN_DB_PASS` bila instalasi Anda berbeda; alias `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, dan `DB_PASS` juga didukung. Jangan unggah kata sandi database ke repositori.
+
+Untuk perintah CLI lokal, jalankan perintah berikut dari folder proyek melalui XAMPP Shell atau terminal yang dapat menjalankan PHP:
 
 ```bat
-C:\xamp_backup\php\php.exe C:\xamp_backup\htdocs\master_ban_app\api\create_admin.php
+set APP_ENV=local
+php api\create_admin.php
 ```
 
-Skrip meminta username, nama, dan password admin tanpa membuat kredensial bawaan. Jalankan hanya dari komputer lokal. Setelah admin tersedia, akun pengguna dapat dibuat melalui tombol **Buat akun** pada halaman masuk; pendaftaran publik selalu mendapat role pengguna, bukan admin.
+Skrip meminta username, nama, dan password tanpa kredensial bawaan. Pendaftaran publik hanya membuat akun pelanggan; admin dapat membuat akun teknisi/kasir. Teknisi dan admin dapat mengelola produk serta konfigurasi SAW, sedangkan kasir dapat memverifikasi status pembayaran dan melihat/cetak struk.
 
-## 5. Buka aplikasi
+## 4. Jalankan dan gunakan aplikasi
 
-Pastikan Apache dan MySQL aktif di XAMPP, lalu buka `http://localhost/master_ban_app/`.
+Pastikan Apache dan MySQL aktif. Login tersedia di `http://localhost/master-ban/login` dan pendaftaran pelanggan di `http://localhost/master-ban/register`. Untuk hosting online, set `APP_ENV=production` dan kredensial database melalui environment variables; konfigurasi menolak fallback lokal.
 
-Produk dan stok, autentikasi, serta transaksi tersimpan di MariaDB. Rekomendasi SAW dihitung di browser memakai data produk dari database. Alamat outlet dan profil masih disimpan di berkas frontend. Pembayaran QRIS dan pengiriman bukti WhatsApp belum menjadi bagian dari API ini.
+- Katalog hanya menampilkan ban motor, dengan pencarian, filter Ring 12/13/14/17, jenis, dan urutan harga.
+- SAW menggunakan Harga (COST), Jenis Ban (BENEFIT), dan Ukuran (BENEFIT). Bobot awal 0,40/0,35/0,25. Skala awal Tubeless 5, Tube Type 3, ukuran sesuai pilihan 5, dan ukuran lain pada ring terpilih 3; skala ini merupakan asumsi proposal yang dapat ditinjau, bukan kesimpulan skripsi final.
+- Halaman menandai harga Corsa R46 Rp106.000 dan dua baris FDR FlemmO yang identik sebagai data sumber yang perlu dikonfirmasi. Keduanya tidak diubah atau dihapus; peringkat SAW memakai data Excel apa adanya.
+- Hasil awal menampilkan Top 5 dan menyediakan matriks keputusan, normalisasi, kontribusi bobot, dan nilai preferensi seluruh kandidat pada ring terpilih.
+- Keranjang, checkout, dan QRIS/Virtual Account/E-Wallet adalah simulasi. Stok dikurangi secara atomik saat checkout dan dikembalikan jika kasir menandai pembayaran gagal. Admin/teknisi mengatur stok pada formulir produk. QR yang ditampilkan diburamkan dan diberi tanda jangan dipindai.
+- Login wajib untuk masuk ke aplikasi. Pesanan dan catatan pembayaran tersimpan di database; status pembayaran berhasil/gagal hanya dapat diverifikasi kasir/admin. Tidak ada akun atau transaksi contoh bawaan dan tidak ada gateway nyata.
 
-## 6. Kelola katalog oli, aki, dan servis
-
-Dari menu **Layanan**, buka **Lihat oli**, **Lihat aki**, atau **Lihat servis**. Admin dapat menambah, mengubah, dan menonaktifkan data dari halaman katalog masing-masing. Pengunjung hanya melihat data aktif. Pastikan menjalankan migrasi katalog di atas sebelum membuka fitur ini pada database lama.
+Harga dan ketersediaan dapat berubah; konfirmasi ukuran, kecocokan kendaraan, harga, dan stok kepada outlet sebelum membeli.

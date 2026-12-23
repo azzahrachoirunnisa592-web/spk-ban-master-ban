@@ -27,6 +27,16 @@ module.exports = async function handler(request, response) {
   }
 
   const incomingUrl = new URL(request.url, "https://vercel.invalid");
+  const controller = incomingUrl.searchParams.get("controller");
+  if (controller !== null) {
+    const allowedControllers = new Set(["products", "saw_weights", "checkout", "payments"]);
+    if (!allowedControllers.has(controller)) {
+      response.status(404).json({ error: "Endpoint API tidak ditemukan." });
+      return;
+    }
+    endpoint.pathname = endpoint.pathname.replace(/index\.php$/, `controllers/${controller}.php`);
+    incomingUrl.searchParams.delete("controller");
+  }
   endpoint.search = incomingUrl.search;
   const headers = new Headers({ Accept: request.headers.accept || "application/json" });
   ["content-type", "cookie", "x-csrf-token"].forEach(name => {

@@ -1,23 +1,37 @@
 <?php
 declare(strict_types=1);
 
-function database(): mysqli
+function database(): PDO
 {
     static $connection = null;
-    if ($connection instanceof mysqli) {
+    if ($connection instanceof PDO) {
         return $connection;
     }
 
     $config = require __DIR__ . '/config.php';
-    mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
-    $connection = new mysqli(
+    $dsn = sprintf(
+        'mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4',
         $config['host'],
-        $config['username'],
-        $config['password'],
-        $config['database'],
-        $config['port']
+        $config['port'],
+        $config['database']
     );
-    $connection->set_charset('utf8mb4');
+    $connection = new PDO($dsn, $config['username'], $config['password'], [
+        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        PDO::ATTR_EMULATE_PREPARES => false,
+    ]);
 
     return $connection;
+}
+
+function execute_statement(PDO $db, string $sql, array $parameters = []): PDOStatement
+{
+    $statement = $db->prepare($sql);
+    $statement->execute($parameters);
+    return $statement;
+}
+
+function is_duplicate_key(PDOException $error): bool
+{
+    return isset($error->errorInfo[1]) && (int)$error->errorInfo[1] === 1062;
 }
